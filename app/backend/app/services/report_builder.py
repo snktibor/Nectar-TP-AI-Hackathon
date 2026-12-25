@@ -273,7 +273,7 @@ def _build_financial_estimate(
     line_items = [
         FinancialEstimateLineItem(
             item="Becsült adóalap-kiigazítás (indikatív)",
-            legal_basis="Tao. tv. 18. §; 32/2017 NGM 6. §",
+            legal_basis="Tao. tv. 18. § (9), (12)",
             amount_huf=direct_adjustment_huf,
             notes="Súlyosság alapú proxy számítás kritikus fókuszú súlyozással.",
         ),
@@ -303,7 +303,7 @@ def _build_financial_estimate(
         ),
         FinancialEstimateLineItem(
             item="Mulasztási bírság (dokumentációs hiányok)",
-            legal_basis="Art. 230. §; 32/2017 NGM 8. §",
+            legal_basis="Art. 230. §",
             amount_huf=documentation_fine_huf,
             notes="Súlyosság és finding-darabszám alapján becsült keret.",
         ),
@@ -450,8 +450,8 @@ def _recommendation_for(source_type: SeveritySourceType, description: str) -> st
                 "deliverable-listával és mérhető üzleti hasznossági mutatókkal."
             )
         return (
-            "Hiányzó kötelező elemek pótlása 32/2017 NGM megfelelőségi "
-            "ellenőrzőlistával, auditálható mellékletekkel."
+            "Hiányzó kötelező elemek pótlása a 45/2025 NGM (2026 előtt kezdődött "
+            "adóévre a 32/2017 NGM) ellenőrzőlistájával, auditálható mellékletekkel."
         )
 
     if "számla" in normalized or "invoice" in normalized:
