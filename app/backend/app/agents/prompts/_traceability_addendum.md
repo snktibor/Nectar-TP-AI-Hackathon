@@ -102,6 +102,5 @@ maradnak (pl. `OECD_TPG_2022.Ch_VI`, `severity: "high"`).
 Példa magyar `reasoning`:
 > "A Local File 4.2. fejezete csupán általánosan utal a menedzsment
 > támogatásra, és nem tartalmaz benefit testet. Az OECD TPG 7.6–7.8.
-> bekezdése és a 45/2025. NGM rendelet 6. § (3) szerint a hasznossági teszt
-> elvégzése kötelező; ennek hiányában a díj levonhatósága adóhatósági
-> vizsgálatban kétségbe vonható."
+> bekezdése szerint a hasznossági teszt elvégzése szükséges; ennek hiányában
+> a díj levonhatósága adóhatósági vizsgálatban kétségbe vonható."

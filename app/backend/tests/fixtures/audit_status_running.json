@@ -1,27 +1,27 @@
 {
   "success": true,
   "data": {
-    "audit_task_id": "0b87701f-7ef6-4196-a7dc-7df245f754c1",
-    "session_id": "26c0f796-6ebe-4134-81e8-51411b7c33bd",
+    "audit_task_id": "e50d0ae1-06de-44d5-aa8c-0a8ca4ea4562",
+    "session_id": "7d2a1e10-9c5e-4f55-8a02-2f1e7b3d4a91",
     "status": "in_progress",
-    "progress": 50,
-    "stage": "agent:contract_agent:running",
-    "started_at": "2026-05-09T02:11:43.617282Z",
-    "updated_at": "2026-05-09T02:16:03.638544Z",
+    "progress": 47,
+    "stage": "agent:cross_doc_consistency_agent:running",
+    "started_at": "2026-12-25T22:14:50.171540Z",
+    "updated_at": "2026-12-25T22:14:50.171540Z",
     "error": null,
     "agent_progress": {
       "master_file_agent": "ok",
-      "local_file_agent": "ok",
-      "benchmark_agent": "ok",
-      "contract_agent": "running",
+      "local_file_agent": "running",
+      "benchmark_agent": "running",
+      "contract_agent": "pending",
       "invoice_agent": "pending",
-      "cross_doc_consistency_agent": "pending"
+      "cross_doc_consistency_agent": "running"
     }
   },
   "error": null,
   "meta": {
-    "request_id": "22222222-3333-4444-5555-666666666666",
-    "timestamp": "2026-05-09T02:16:03.638544Z",
+    "request_id": "214b00bd-42a4-49a8-897c-c37ef8543433",
+    "timestamp": "2026-12-25T22:14:50.176076Z",
     "api_version": "v1"
   }
 }

@@ -347,7 +347,11 @@ export default function EnterpriseReportPdfDocument({
               'TP nyilvántartási kötelezettség',
               '2026 előtt kezdődött adóévek',
             ],
-            ['45/2025 NGM 6. § (3) f)', 'FAR elemzés kötelező tartalma', 'Funkcionális ellentmondások'],
+            [
+              '45/2025 NGM 6. § (3) f)',
+              'FAR elemzés kötelező tartalma',
+              'Funkcionális ellentmondások, 2026-tól kezdődő adóévek',
+            ],
             ['Tao. tv. 18. § (1)', 'Szokásos piaci ár', 'Adóalap-korrekció kockázat'],
             ['Tao. tv. 18. § (5)', 'Árat alátámasztó tények rögzítése', 'Kereszt-dokumentum konzisztencia'],
             ['Tao. tv. 18. § (9), (12)', 'IQR / medián igazítás', 'Benchmark tartományellenőrzés'],

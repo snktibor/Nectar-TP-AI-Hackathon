@@ -36,7 +36,7 @@ export function evidenceChunkToCitationTarget(
   return { ...target, legalSourceId: chunk.source_id ?? legalSourceIdForFilename(chunk.filename) }
 }
 
-/** Viewer target of a legal reference, or null when its source document is unknown. */
+/** Viewer target of a legal reference, or null when there is no PDF of its source. */
 export function legalReferenceToCitationTarget(reference: string): CitationTarget | null {
   const target = resolveLegalReference(reference)
   if (target === null) return null

@@ -69,6 +69,12 @@ describe('FindingCard', () => {
     expect(screen.queryByRole('button', { name: 'HU_VAT_Act_CXXVII_2007.section_58' })).toBeNull()
   })
 
+  it('shows the decree without a PDF as plain text', () => {
+    renderCard({ kind: 'benchmark', finding: createBenchmarkRisk() })
+    expect(screen.getByText('32/2017. (X. 18.) NGM rendelet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /32\/2017/ })).toBeNull()
+  })
+
   it('warns about a finding without evidence', () => {
     const finding = createBenchmarkRisk()
     const attribution = finding.attribution && { ...finding.attribution, evidence_chunks: [] }

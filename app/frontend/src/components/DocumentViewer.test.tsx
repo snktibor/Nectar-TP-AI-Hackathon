@@ -46,10 +46,8 @@ describe('DocumentViewer', () => {
     expect(screen.queryByTestId('pdf')).toBeNull()
   })
 
-  it('points to the official source of a decree without a PDF', () => {
-    const target = legalReferenceToCitationTarget('32_2017_NGM.section_4')
-    if (target === null) throw new Error('The reference has to be known.')
-    renderViewer(target)
+  it('points to the official source of a legal text without a PDF', () => {
+    renderViewer({ ...DOCUMENT, filename: 'act.pdf', sourceKind: 'legal', label: 'Törvény 1. §' })
     expect(screen.getByText('Jogi hivatkozás')).toBeVisible()
     expect(screen.getByText(/hivatalos Magyar Közlönyben/)).toBeVisible()
   })

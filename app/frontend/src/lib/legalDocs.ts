@@ -15,13 +15,13 @@ interface LegalLocation {
 }
 
 export interface LegalReferenceTarget extends LegalLocation {
-  /** Id in the backend's legal-source catalog, or null when the catalog has no PDF for it. */
-  readonly sourceId: string | null
+  /** Id in the backend's legal-source catalog. */
+  readonly sourceId: string
   readonly filename: string
 }
 
 interface LegalSource {
-  readonly sourceId: string | null
+  readonly sourceId: string
   readonly filename: string
   /** Leading codes of the references written by the agents, e.g. "OECD_TPG_2022.Ch_I.D". */
   readonly codes: readonly string[]
@@ -179,14 +179,6 @@ const LEGAL_SOURCES: readonly LegalSource[] = [
     locate: (place) => locateInLaw(DECREE_45_2025_SECTIONS, place),
   },
   {
-    // Repealed by the 45/2025 decree and not part of the legal-source catalog.
-    sourceId: null,
-    filename: '32_2017_NGM.pdf',
-    codes: ['32_2017_NGM', 'NGM_32_2017'],
-    names: [/\b32[\s./_-]*2017\b/i],
-    locate: () => DOCUMENT_START,
-  },
-  {
     sourceId: 'HU_TAO_ACT_1996_LXXXI',
     filename: 'hu_act_lxxxi_1996_tao.pdf',
     codes: ['HU_TAO_ACT_1996_LXXXI', 'HU_Act_LXXXI_1996', 'HU_Act_LXXXI', 'Tao_tv'],
@@ -227,6 +219,12 @@ const LEGAL_SOURCES: readonly LegalSource[] = [
   },
 ]
 
+/**
+ * The documentation decree for tax years before 2026. The catalog does not have its text, and
+ * a reference to it must not open the 45/2025 decree, even when it names that as well.
+ */
+const DECREE_WITHOUT_PDF = /^(?:az?\s+|[A-Z_]*NGM[_\s]*(?:DECREE_)?)?32[\s./_-]*2017(?!\d)/i
+
 /** Longer texts are no references, and an agent could be misled into writing one that is slow to match. */
 const MAX_REFERENCE_LENGTH = 300
 
@@ -238,10 +236,11 @@ function toTarget(source: LegalSource, place: string): LegalReferenceTarget {
   return { sourceId: source.sourceId, filename: source.filename, ...source.locate(place) }
 }
 
-/** Finds the document and page of a legal reference, or null when its source is unknown. */
+/** Finds the document and page of a legal reference, or null when there is no PDF of its source. */
 export function resolveLegalReference(reference: string): LegalReferenceTarget | null {
   if (reference.length > MAX_REFERENCE_LENGTH) return null
   const text = withoutAccents(reference.trim())
+  if (DECREE_WITHOUT_PDF.test(text)) return null
 
   for (const source of LEGAL_SOURCES) {
     const code = source.codes.find((candidate) => text.startsWith(candidate))

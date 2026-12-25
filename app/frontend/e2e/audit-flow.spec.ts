@@ -158,6 +158,12 @@ test('a legal reference opens the cited paragraph of the law', async () => {
   await page.getByRole('button', { name: 'PDF nézet bezárása' }).click()
 })
 
+test('the decree of the audited tax year is named without a link', async () => {
+  const finding = findingCard('A Local File 5. fejezete')
+  await expect(finding.getByText('32/2017. (X. 18.) NGM rendelet', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /32\/2017|45\/2025/ })).toHaveCount(0)
+})
+
 test('ordinary documents need no optional part of the PDF engine', () => {
   expect(countRequests(`GET ${APP_URL}/assets/PdfViewer-`)).toBeGreaterThan(0)
   expect(countRequests(`GET ${APP_URL}/assets/pdfjs-`)).toBe(0)
@@ -209,6 +215,16 @@ test('the report is downloaded as a complete PDF', async () => {
   expect(pdf.pageCount).toBeGreaterThanOrEqual(20)
   const summaryPage = (await pdf.text(2)).replace(/\s+/g, ' ')
   expect(summaryPage).toContain(`MAX. NAV KITETTSÉG ${MAX_EXPOSURE}`)
+  const findingPages = await Promise.all(
+    Array.from({ length: pdf.pageCount }, (_, index) => pdf.text(index)),
+  )
+  const findings = findingPages.filter((text) => text.startsWith('05 · ')).join(' ')
+  // The general advice names the decrees of all tax years, the findings only that of the sample.
+  const ownTexts = findings
+    .replace(/\s+/g, ' ')
+    .replace(/45\/2025 NGM \(2026 előtt kezdődött adóévre a 32\/2017 NGM\)/g, '')
+  expect(ownTexts).toContain('32/2017. (X. 18.) NGM rendelet')
+  expect(ownTexts).not.toMatch(/45[_/]2025/)
   const lastPage = await pdf.text(pdf.pageCount - 1)
   expect(lastPage).toContain(`${pdf.pageCount}/${pdf.pageCount}`)
 

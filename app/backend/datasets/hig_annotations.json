@@ -24,11 +24,11 @@
           "category": "management_fee_benefit_test",
           "chapter": "4.2",
           "section_title": "Ügylet 2 – Menedzsmentszolgáltatási díj",
-          "description": "A management fee ügyletnél a hasznossági teszt (benefit test) hiányzik. Az OECD Irányelvek 7.6–7.8. és a 45/2025. NGM rendelet 6.§ alapján kötelező azonosítani, hogy a fogadó fél számára a szolgáltatás mérhető gazdasági előnnyel jár-e, amelyet független féltől is megvásárolt volna. Enélkül a díj levonhatósága kétségbe vonható.",
+          "description": "A management fee ügyletnél a hasznossági teszt (benefit test) hiányzik. Az OECD Irányelvek 7.6–7.8. alapján azonosítani kell, hogy a fogadó fél számára a szolgáltatás mérhető gazdasági előnnyel jár-e, amelyet független féltől is megvásárolt volna. Enélkül a díj levonhatósága kétségbe vonható. A 2024-es adóév dokumentációjára a 32/2017. (X. 18.) NGM rendelet vonatkozik.",
           "affected_text_fragment": "Az anyavállalat csoportszintű menedzsment támogatást nyújt a Társaság részére.",
           "what_is_missing": "Konkrét szolgáltatáskategóriák azonosítása, piaci értékük becsült sávja, és explicit pozitív/negatív teszt eredmény.",
           "oecd_reference": "OECD TPG 7.6–7.8, 2017",
-          "ngm_reference": "45/2025. (XII. 23.) NGM rendelet 6. § (3) bek.",
+          "ngm_reference": "32/2017. (X. 18.) NGM rendelet",
           "correct_approach": "Azonosítani a kapott szolgáltatásokat (pl. IT-rendszer, jogi támogatás, pénzügyi kontrolling), becsülni piaci értéküket, és levonni, hogy a Társaság ezeket önállóan vagy piacon alacsonyabb áron tudta volna-e beszerezni."
         },
         {
@@ -42,7 +42,7 @@
           "affected_text_fragment": "a licencdíj a know-how használatának ellenértéke.",
           "what_is_missing": "A szellemi tulajdon fejlesztésének, fokozásának, fenntartásának, védelmének és hasznosításának vállalatok közötti elosztása; az egyes funkciókhoz kapcsolódó ráfordítások és kockázatok azonosítása.",
           "oecd_reference": "OECD TPG Ch. 6, paras. 6.32–6.56; BEPS Actions 8–10",
-          "ngm_reference": "45/2025. (XII. 23.) NGM rendelet 6. § (4) bek.",
+          "ngm_reference": "32/2017. (X. 18.) NGM rendelet",
           "correct_approach": "Bemutatni, hogy a K+F kizárólag az Anyavállalatnál folyik (Development), a know-how javítása is ott történik (Enhancement), a szabadalmak fenntartása az Anyavállalat feladata (Maintenance), a jogsértések elleni védelem is az Anyavállalatnál van (Protection), és a hasznosításból eredő bevétel is ott keletkezik (Exploitation). Ebből következik, hogy a Társaság passzív felhasználó, és a licencdíj piaci szintje indokolt."
         },
         {
@@ -56,7 +56,7 @@
           "affected_text_fragment": "részt vesz a beszállítói kiválasztásban, önállóan dönt a termelési kapacitás bővítéséről, és aktívan közreműködik az árstratégia kialakításában",
           "contradicted_by": "Master File 1.3. fejezet: 'A HIG Manufacturing Kft. üzleti és pénzügyi kockázatprofilja korlátozott... az Anyavállalat irányítja'; Local File 2.1. fejezet: 'önálló stratégiai döntéshozatali jogköre korlátozott; a beruházási, finanszírozási és termékportfólió-döntések az Anyavállalat jóváhagyásához kötöttek'",
           "oecd_reference": "OECD TPG 1.51–1.106 (functional analysis), 1.60 (risk allocation)",
-          "ngm_reference": "45/2025. (XII. 23.) NGM rendelet 4. § (2) bek.",
+          "ngm_reference": "32/2017. (X. 18.) NGM rendelet",
           "correct_approach": "A funkcionális elemzésben a Társaságot konzisztensen korlátozott kockázatú, operatív gyártói profillal kell leírni: az operatív termelési döntések (műszak, karbantartási ütemezés) a Társaságnál maradnak, de a stratégiai döntések (kapacitásbővítés, árstratégia, szállítói keretszerződések) az Anyavállalat hatásköre."
         }
       ],
@@ -85,7 +85,7 @@
             "correct_conclusion": "Az 1,19-es Berry-ráta az IQR felső határát (1,10) 8,2%-kal meghaladja; az alkalmazott árazás nem felel meg automatikusan a szokásos piaci ár elvének, és adóhatósági vizsgálat esetén az IQR-en kívüli pozíció indoklása szükséges."
           },
           "oecd_reference": "OECD TPG 3.57, 3.62 (arm's length range, IQR)",
-          "ngm_reference": "45/2025. (XII. 23.) NGM rendelet 8. § (3) bek.",
+          "ngm_reference": "32/2017. (X. 18.) NGM rendelet",
           "correct_approach": "Ha a tesztelt fél mutatója az IQR-en kívül esik, a dokumentációnak vagy (a) ki kell igazítani az árazást az IQR-be, vagy (b) be kell mutatni, miért indokolt az IQR feletti eredmény (pl. egyedi kockázatok, különleges eszközök, stb.)."
         },
         {
@@ -104,7 +104,7 @@
             "discrepancy": "A Local File 8%-os haszonkulcsa 1,08-as Berry-rátát implikál, a Benchmark viszont 1,19-et mutat – ezek nem konzisztensek."
           },
           "oecd_reference": "OECD TPG 2.59 (consistency between methods and tested results)",
-          "ngm_reference": "45/2025. (XII. 23.) NGM rendelet 7. § (1) bek.",
+          "ngm_reference": "32/2017. (X. 18.) NGM rendelet",
           "correct_approach": "A Benchmark tesztelt fél Berry-rátájának konzisztensnek kell lennie a Local File-ban alkalmazott haszonkulccsal. Ha a Local File cost-plus 8%, akkor a Benchmark-ban a tesztelt fél Berry-rátájaként 1,08-at kell szerepeltetni, nem 1,19-et."
         }
       ]
@@ -127,7 +127,7 @@
           "affected_text_fragment": "csoportszintű stratégiai és koordinációs támogatást nyújt az Igénybe vevő részére",
           "what_is_missing": "Konkrét szolgáltatáskategóriák (pl. IT-infrastruktúra, jogi támogatás, pénzügyi kontrolling), mérhetővé tett teljesítési feltételek, negyedéves deliverable-ök, és az Igénybe vevőnél realizálódó mérhető előny leírása.",
           "oecd_reference": "OECD TPG 7.6–7.8, 7.14–7.15 (benefit test, specific services)",
-          "ngm_reference": "45/2025. (XII. 23.) NGM rendelet 6. § (3) bek.",
+          "ngm_reference": "32/2017. (X. 18.) NGM rendelet",
           "correct_approach": "A szerződésnek tételesen fel kell sorolni a nyújtott szolgáltatásokat (pl. SAP-rendszer biztosítása, jogi megfelelési támogatás, pénzügyi tervezési szolgáltatás), és minden kategóriánál meg kell határozni a teljesítés mérhetőségét (pl. havi kontrolling riport, negyedéves audit support)."
         },
         {
@@ -149,7 +149,7 @@
           },
           "cross_reference": "HIG-LF-2024-001 7.1. fejezet: 'licencdíj (HIG Holding GmbH): 45.000.000 Ft'",
           "oecd_reference": "OECD TPG 1.10 (consistency between contracts and actual conduct)",
-          "ngm_reference": "45/2025. (XII. 23.) NGM rendelet 3. § (kapcsolt ügylet azonosítása)",
+          "ngm_reference": "32/2017. (X. 18.) NGM rendelet",
           "correct_approach": "A szerződéses összegnek és a nyilvántartásban szereplő összegnek egyeznie kell. Ha a minimum-díjklauzula alkalmazandó, a Local File-ban is 50 MFt-ot kell szerepeltetni és indokolni."
         }
       ]
@@ -203,7 +203,7 @@
             "HIG-LF-2024-001 Local File 4.3.: '2% × 2.250.000.000 = 45.000.000 Ft'"
           ],
           "oecd_reference": "OECD TPG 1.10 (consistency between contracts, invoices and accounting)",
-          "ngm_reference": "45/2025. (XII. 23.) NGM rendelet 3. § (ellenőrzött ügylet összege)"
+          "ngm_reference": "32/2017. (X. 18.) NGM rendelet"
         }
       ]
     }

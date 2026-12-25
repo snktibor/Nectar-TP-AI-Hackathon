@@ -129,7 +129,7 @@ export function createBenchmarkRisk(
       'benchmark_agent',
       'benchmark_study',
       [createEvidence({ filename: 'hig_benchmark_study_2024.pdf', page: 7 })],
-      ['45_2025_NGM.section_8(3)'],
+      ['32/2017. (X. 18.) NGM rendelet'],
     ),
     ...overrides,
   }
@@ -142,7 +142,7 @@ export function createMissingElement(
     element_id: 'missing-1',
     description: 'Hiányzik a menedzsmentdíj hasznossági tesztje.',
     expected_in: 'hig_local_file_2024_faulty.pdf',
-    required_by: '45/2025. (XII. 23.) NGM rendelet 6. § (3) bek.',
+    required_by: '32/2017. (X. 18.) NGM rendelet',
     severity: 'medium',
     attribution: createAttribution(
       'local_file_agent',

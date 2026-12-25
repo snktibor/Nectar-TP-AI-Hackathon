@@ -141,14 +141,14 @@ class MockAgentService:
             description=(
                 "A Local File 4.2. fejezete (Ügylet 2 – "
                 "Menedzsmentszolgáltatási díj) nem tartalmaz hasznossági tesztet "
-                "(benefit test). Az OECD Irányelvek 7.6–7.8. és a 45/2025. NGM "
-                "rendelet 6.§ alapján kötelező azonosítani, hogy a fogadó fél "
-                "számára a szolgáltatás mérhető gazdasági előnnyel jár-e, "
-                "amelyet független féltől is megvásárolt volna. Enélkül a díj "
-                "levonhatósága kétségbe vonható."
+                "(benefit test). Az OECD Irányelvek 7.6–7.8. alapján azonosítani "
+                "kell, hogy a fogadó fél számára a szolgáltatás mérhető gazdasági "
+                "előnnyel jár-e, amelyet független féltől is megvásárolt volna. "
+                "Enélkül a díj levonhatósága kétségbe vonható. A 2024-es adóév "
+                "dokumentációjára a 32/2017. (X. 18.) NGM rendelet vonatkozik."
             ),
             expected_in="hig_local_file_2024_faulty.pdf",
-            required_by="OECD TPG 7.6–7.8, 2017; 45/2025. (XII. 23.) NGM rendelet 6. § (3) bek.",
+            required_by="OECD TPG 7.6–7.8, 2017; 32/2017. (X. 18.) NGM rendelet",
             severity=RiskSeverity.HIGH,
             attribution=_attribution(
                 "local_file_agent",
@@ -158,8 +158,7 @@ class MockAgentService:
                 legal_references=[
                     "OECD_TPG_2022.para_7.6-7.8",
                     "OECD TPG 7.6–7.8, 2017",
-                    "45_2025_NGM.section_6(3)",
-                    "45/2025. (XII. 23.) NGM rendelet 6. § (3) bek.",
+                    "32/2017. (X. 18.) NGM rendelet",
                 ],
                 prompt_version="local_file_v1",
                 reasoning=(
@@ -202,7 +201,7 @@ class MockAgentService:
                 "alapján ki jogosult az immateriális javakhoz kapcsolódó hozamra."
             ),
             expected_in="hig_local_file_2024_faulty.pdf",
-            required_by="OECD TPG Ch. 6, paras. 6.32–6.56; BEPS Actions 8–10; 45/2025. (XII. 23.) NGM rendelet 6. § (4) bek.",
+            required_by="OECD TPG Ch. 6, paras. 6.32–6.56; BEPS Actions 8–10; 32/2017. (X. 18.) NGM rendelet",
             severity=RiskSeverity.HIGH,
             attribution=_attribution(
                 "local_file_agent",
@@ -214,8 +213,7 @@ class MockAgentService:
                     "OECD TPG Ch. 6, paras. 6.32–6.56",
                     "BEPS_Actions_8-10",
                     "BEPS Actions 8–10",
-                    "45_2025_NGM.section_6(4)",
-                    "45/2025. (XII. 23.) NGM rendelet 6. § (4) bek.",
+                    "32/2017. (X. 18.) NGM rendelet",
                 ],
                 prompt_version="local_file_v1",
                 reasoning=(
@@ -266,7 +264,7 @@ class MockAgentService:
                 "levonhatósága kétségbe vonható."
             ),
             expected_in="hig_contracts_2024.pdf",
-            required_by="OECD TPG 7.6–7.8, 7.14–7.15; 45/2025. (XII. 23.) NGM rendelet 6. § (3) bek.",
+            required_by="OECD TPG 7.6–7.8, 7.14–7.15; 32/2017. (X. 18.) NGM rendelet",
             severity=RiskSeverity.HIGH,
             attribution=_attribution(
                 "contract_agent",
@@ -277,8 +275,7 @@ class MockAgentService:
                     "OECD_TPG_2022.para_7.6-7.8",
                     "OECD_TPG_2022.para_7.14-7.15",
                     "OECD TPG 7.6–7.8, 7.14–7.15 (benefit test, specific services)",
-                    "45_2025_NGM.section_6(3)",
-                    "45/2025. (XII. 23.) NGM rendelet 6. § (3) bek.",
+                    "32/2017. (X. 18.) NGM rendelet",
                 ],
                 prompt_version="contract_v1",
                 reasoning=(
@@ -343,8 +340,7 @@ class MockAgentService:
                     "OECD_TPG_2022.para_1.51-1.106",
                     "OECD_TPG_2022.para_1.60",
                     "OECD TPG 1.51–1.106 (functional analysis), 1.60 (risk allocation)",
-                    "45_2025_NGM.section_4(2)",
-                    "45/2025. (XII. 23.) NGM rendelet 4. § (2) bek.",
+                    "32/2017. (X. 18.) NGM rendelet",
                 ],
                 prompt_version="local_file_v1",
                 requires_human_review=True,
@@ -426,8 +422,7 @@ class MockAgentService:
                 legal_references=[
                     "OECD_TPG_2022.para_1.10",
                     "OECD TPG 1.10 (consistency between contracts and actual conduct)",
-                    "45_2025_NGM.section_3",
-                    "45/2025. (XII. 23.) NGM rendelet 3. § (kapcsolt ügylet azonosítása)",
+                    "32/2017. (X. 18.) NGM rendelet",
                 ],
                 prompt_version="contract_v1",
                 requires_human_review=True,
@@ -501,8 +496,7 @@ class MockAgentService:
                 legal_references=[
                     "OECD_TPG_2022.para_1.10",
                     "OECD TPG 1.10 (consistency between contracts, invoices and accounting)",
-                    "45_2025_NGM.section_3",
-                    "45/2025. (XII. 23.) NGM rendelet 3. § (ellenőrzött ügylet összege)",
+                    "32/2017. (X. 18.) NGM rendelet",
                 ],
                 prompt_version="invoice_v1",
                 requires_human_review=True,
@@ -645,8 +639,7 @@ class MockAgentService:
                     "OECD_TPG_2022.para_3.57",
                     "OECD_TPG_2022.para_3.62",
                     "OECD TPG 3.57, 3.62 (arm's length range, IQR)",
-                    "45_2025_NGM.section_8(3)",
-                    "45/2025. (XII. 23.) NGM rendelet 8. § (3) bek.",
+                    "32/2017. (X. 18.) NGM rendelet",
                 ],
                 prompt_version="benchmark_v1",
                 requires_human_review=True,
@@ -723,8 +716,7 @@ class MockAgentService:
                 legal_references=[
                     "OECD_TPG_2022.para_2.59",
                     "OECD TPG 2.59 (consistency between methods and tested results)",
-                    "45_2025_NGM.section_7(1)",
-                    "45/2025. (XII. 23.) NGM rendelet 7. § (1) bek.",
+                    "32/2017. (X. 18.) NGM rendelet",
                 ],
                 prompt_version="benchmark_v1",
                 reasoning=(

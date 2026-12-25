@@ -83,11 +83,14 @@ describe('resolveLegalReference', () => {
     expect(resolveLegalReference(reference)).toMatchObject({ sourceId, page, isExactPage: false })
   })
 
-  it('knows that the repealed decree has no PDF', () => {
-    expect(resolveLegalReference('32_2017_NGM.section_4')).toMatchObject({
-      sourceId: null,
-      filename: '32_2017_NGM.pdf',
-    })
+  it.each([
+    '32/2017. (X. 18.) NGM rendelet',
+    'A 32/2017 NGM rendelet (2026-tól 45/2025. (XII. 23.) NGM rendelet)',
+    '32_2017_NGM.section_4',
+    'NGM_32_2017.section_4',
+    'HU_NGM_DECREE_32_2017',
+  ])('opens no other decree for "%s", which has no PDF', (reference) => {
+    expect(resolveLegalReference(reference)).toBeNull()
   })
 
   it.each([
