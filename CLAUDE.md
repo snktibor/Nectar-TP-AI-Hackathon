@@ -18,7 +18,7 @@ Multi-agent AI system that analyzes multinational TP documentation packages (Mas
 | --- | --- |
 | Frontend | React 18 + Vite + TypeScript (strict) + Tailwind CSS 3.4 |
 | Backend | Python FastAPI (async) + Pydantic v2 |
-| Document parsing | pypdf + python-docx (LlamaParse optional later) |
+| Document parsing | pypdf + lxml (LlamaParse optional later) |
 | Vector DB | ChromaDB (local file-based) |
 | Embedding | paraphrase-multilingual-MiniLM-L12-v2 for uploaded-document and legal-knowledge retrieval |
 | LLM | Mock agent service as safe local default; Claude-backed agents are opt-in and require configured credentials |
@@ -50,8 +50,8 @@ Implemented classification and planned scoring use JSON rulesets in `app/backend
 ## Current PoC Features
 
 - Batch PDF/DOCX ingest through `POST /api/v1/documents/ingest`.
-- Uploads are validated by content, bounded in size and count, and removed with their vectors after 24 hours or through `DELETE /api/v1/documents/{session_id}`.
-- pypdf/python-docx parsing, ruleset classification, chunking, and ChromaDB indexing through the shared no-telemetry local client factory.
+- Uploads are validated by content, bounded in size and count, and removed with their vectors 24 hours after the last upload or through `DELETE /api/v1/documents/{session_id}`.
+- pypdf/lxml parsing, ruleset classification, chunking, and ChromaDB indexing through the shared no-telemetry local client factory.
 - Official legal-source catalog service (`official_sources.json`) with hash validation script (`python -m scripts.validate_sources`) and catalog-driven legal RAG indexing (`python -m scripts.index_rulesets`).
 - Audit start uses mock mode by default and fails fast with a sanitized configuration error if real-agent mode is enabled without credentials.
 - React `DocumentIngestor` enforces a strict 5-document intake per run, validates required category coverage (`master_file`, `local_file`, `contract`, `benchmark_study`, `invoice`), and supports targeted/bulk replacement for missing or duplicated required categories.
@@ -103,7 +103,7 @@ Implemented classification and planned scoring use JSON rulesets in `app/backend
 
 ### 5. Immediate Lint And Format
 
-- Backend: Ruff. Frontend: ESLint + Prettier. Treat diagnostics as immediate signals.
+- Backend: Ruff. Frontend: ESLint. Treat diagnostics as immediate signals.
 
 ### 6. Fail Fast In Development
 

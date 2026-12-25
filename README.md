@@ -41,7 +41,7 @@ A projekt egy két rétegből álló, szeparált architektúrára épül, ipari 
 * Anthropic Claude API (`anthropic` Python SDK) – saját, szekvenciális *Tool-Use* ágens-orchestráció (LangChain / LangGraph nélkül)
 * ChromaDB (Lokális vektoradatbázis elszeparált dokumentum-kollekciókkal)
 * sentence-transformers + rank-bm25 (Hibrid dense + BM25 keresés)
-* pypdf / python-docx (PDF és DOCX szövegkinyerés)
+* pypdf / lxml (PDF és DOCX szövegkinyerés)
 
 ---
 

@@ -13,9 +13,9 @@ description: UX standards for the transfer pricing analysis dashboard and eviden
 
 ## Design System Namespace
 - Use the frontend `phantomDesign` namespace as the source for reusable UI class groups.
-- Use Tailwind `phantom` tokens for colors, radius, shadows, motion, and semantic states.
+- Use Tailwind `phantom` tokens for colors, radius, motion, and semantic states.
 - Use CSS custom properties prefixed with `--phantom-*` for global theme values.
-- Keep design tokens centralized; do not scatter one-off color, shadow, radius, or spacing decisions through components.
+- Keep design tokens centralized; do not scatter one-off color, radius, or spacing decisions through components.
 - Tailwind CSS 3.4 is the active styling layer; do not assume a Tailwind v4 CSS-first migration unless explicitly scoped.
 
 ## Visual Foundation
@@ -23,7 +23,7 @@ description: UX standards for the transfer pricing analysis dashboard and eviden
 - Prefer soft pastel accents: coral, mint, sky, lavender, and amber.
 - Avoid one-note color palettes and heavy gradient decoration.
 - Cards and panels use a maximum 8px radius unless a specific component pattern requires a pill shape.
-- Shadows stay soft and operational, with a light hover lift only for interactive controls.
+- No shadows: elevation comes from border and opacity.
 - Typography uses an Inter-first/system sans stack with zero letter spacing.
 
 ## Spacing And Density
@@ -39,7 +39,7 @@ description: UX standards for the transfer pricing analysis dashboard and eviden
 - Each finding card shows: type, severity, short rationale, source link.
 - Filters: document, category, severity, transaction.
 - Detail panel must show source excerpt and location metadata.
-- Hover states use subtle border/background/shadow changes and optional 1px lift.
+- Hover states use subtle border/background changes.
 - Focus states must be keyboard-visible with a contrast-safe ring.
 - Disabled states must communicate disabled behavior beyond opacity.
 - Motion uses short, purposeful transitions and respects `prefers-reduced-motion`.

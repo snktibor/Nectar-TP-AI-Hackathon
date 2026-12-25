@@ -33,7 +33,7 @@ Multi-agent AI system analyzing TP document packages for contradictions, missing
 
 - Backend: Python FastAPI + Pydantic v2 + ChromaDB
 - Frontend: React 18 + Vite + TypeScript (strict) + Tailwind CSS 3.4
-- Parsing: pypdf + python-docx; LlamaParse optional later
+- Parsing: pypdf + lxml; LlamaParse optional later
 - Embedding: paraphrase-multilingual-MiniLM-L12-v2 for uploaded-document and legal-knowledge retrieval
 - Agent pipeline: mock service as safe local default; Claude-backed agents are opt-in and require configured credentials
 
@@ -50,7 +50,7 @@ Use backend rulesets as the deterministic baseline:
 ## Current PoC Features
 
 - Batch PDF/DOCX ingest through `POST /api/v1/documents/ingest`.
-- Uploads are validated by content, bounded in size and count, and removed with their vectors after 24 hours or through `DELETE /api/v1/documents/{session_id}`.
+- Uploads are validated by content, bounded in size and count, and removed with their vectors 24 hours after the last upload or through `DELETE /api/v1/documents/{session_id}`.
 - FastAPI backend with standardized `{success, data, error, meta}` envelope.
 - Parser, classifier with ruleset filename overrides, chunker, and ChromaDB vector store services through the shared no-telemetry local client factory.
 - Official legal-source catalog service (`official_sources.json`) with hash validation script (`python -m scripts.validate_sources`) and catalog-driven legal RAG indexing (`python -m scripts.index_rulesets`).
@@ -89,7 +89,7 @@ Use backend rulesets as the deterministic baseline:
 - Enforce strict typing in backend and frontend.
 - Keep prompts focused to relevant files.
 - Defensive prompting: implementation + happy path + edge case checks.
-- Ruff / ESLint / Prettier feedback loops immediately.
+- Ruff / ESLint feedback loops immediately.
 - Fail fast in development on invalid assumptions.
 
 ## Mandatory Official Best Practices

@@ -75,6 +75,42 @@ jobs:
           cache-dependency-path: app/frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - run: npm audit --audit-level=high
+
+  e2e:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: app/backend/requirements*.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - name: Restore the embedding model
+        uses: actions/cache@v6
+        with:
+          path: .hf-cache
+          key: hf-paraphrase-multilingual-MiniLM-L12-v2
+      - name: Install the backend
+        working-directory: app/backend
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Install the frontend and the browser
+        working-directory: app/frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Test the whole app in the browser
+        working-directory: app/frontend
+        run: npm run test:e2e

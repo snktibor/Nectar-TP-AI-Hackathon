@@ -13,7 +13,7 @@ The frontend provides the document upload workflow and risk dashboard for review
 - **Framework:** React 18 with Vite and TypeScript (strict mode)
 - **Styling:** Tailwind CSS 3.4
 - **State:** React hooks / context (no heavy state library needed for hackathon scope)
-- **API client:** Typed fetch or axios with generated/manual types matching backend DTOs
+- **API client:** Typed `fetch` calls in `src/lib/backendClient.ts` with types matching the backend DTOs
 - **Design system:** `phantomDesign` namespace, Tailwind `phantom` tokens, and `--phantom-*` CSS variables
 
 ## Architecture
@@ -22,14 +22,17 @@ The frontend provides the document upload workflow and risk dashboard for review
 - Never reimplements scoring, classification, or severity logic — all comes from API.
 - Domain terms are consistent: Master File, Local File, benchmark study, finding, severity.
 - Keep reusable design decisions centralized in `src/design-system/phantomDesign.ts`, `tailwind.config.js`, and `src/index.css`.
-- Do not scatter one-off color, spacing, shadow, radius, or animation values through components.
-- Use `src/components/ui/DashboardPrimitives.tsx` for repeated dashboard UI patterns such as section headers, status pills, metric cards, empty panels, and workflow timelines.
+- Do not scatter one-off color, spacing, radius, or animation values through components.
+- Use `src/components/ui/DashboardPrimitives.tsx` for repeated dashboard UI patterns such as metric cards, status pills, empty and message panels, spinners, and progress bars.
 - Keep shared document display helpers in `src/lib/documentDisplay.ts`, backend audit DTO/helpers in `src/lib/backendAudit.ts`, evidence citation routing in `src/lib/citations.ts`, and document-finding relation logic in `src/lib/findingFilters.ts`.
 - Active render path is `src/App.tsx` → `src/components/DashboardShell.tsx` → `src/components/DocumentIngestor.tsx` + `src/components/AnalysisWorkspace.tsx`.
 - Sidebar menu in `DashboardShell` is intentionally local-state only and must not navigate until a routing contract is approved.
 - `DashboardShell` keeps `Analízis` and `Riport` as separate menu points with dedicated left-panel views.
 - Mobile `DashboardShell` navigation uses a full-height left drawer with background scroll locked while open.
-- Legacy components that are not on the active render path must not be treated as UI source of truth.
+- Every ingest sends the full set of files under a new session id. The previous session is deleted after the new ingest succeeded or on `Újrakezdés`.
+- Backend error messages are English. Show the Hungarian text that `src/lib/api.ts` chooses by error code, and never retry uploads automatically.
+- Import the PDF viewer and the report renderer only through `loadPdfViewer.ts` and `loadReportRenderer.ts`, so they stay out of the first page load.
+- `csp.ts` writes a Content Security Policy into the production build. No inline scripts, no other origins, no `dangerouslySetInnerHTML`.
 
 ## Core Screens
 
@@ -45,7 +48,7 @@ The frontend provides the document upload workflow and risk dashboard for review
 - If coverage is incomplete, show failed files with reasons and list missing required categories.
 - Audit start readiness requires complete required coverage and accepted classification confidence for all required documents.
 - In done state, hide the upload instruction block and `PDF / DOCX` badge; keep only processed summary and document result list.
-- Provide done-state recovery action `Újrakezdés` next to the category status that resets upload state and reopens the file picker.
+- Provide done-state recovery action `Újrakezdés` next to the category status that deletes the documents on the backend and resets the upload state, without opening the file picker.
 
 ### 2. Analysis Workspace
 - Right-side workspace starts empty until at least one document is successfully classified.
@@ -73,7 +76,7 @@ The frontend provides the document upload workflow and risk dashboard for review
 - The sidebar does not render a profile/settings footer block; do not reintroduce one without an approved interaction contract.
 
 ### 6. Document Evidence Viewer
-- Open uploaded document and legal citations inside `DocumentViewer` through `ResultsPanel`.
+- Open uploaded document and legal citations inside `DocumentViewer`. Legal PDFs come from `GET /api/v1/legal-sources/{source_id}/file`; DOCX files have no preview.
 - Prioritize rendering the target citation page before rendering broader PDF context.
 - Backend `EvidenceChunk.page` values are source-facing page labels. Convert them through `src/lib/citations.ts` before passing `CitationTarget.page`, which is a zero-based PDF viewer index.
 - Selected-document finding panels and document count badges must use `src/lib/findingFilters.ts`, matching explicit filenames, locations, and evidence chunks before falling back to `doc_type_scope`.
@@ -83,12 +86,12 @@ The frontend provides the document upload workflow and risk dashboard for review
 ### 7. Severity and Findings
 - Findings must carry severity labels and retain backend attribution details where available.
 - Finding cards show a finding-group badge beside severity: `Konzisztencia hibák`, `Benchmark kockázatok`, or `Hiányzó elemek`.
-- Severity color system from `severity_scoring.json`: critical=#D32F2F, high=#F57C00, medium=#FBC02D, low=#388E3C.
+- Severity colors are the `phantom-severity-*` Tailwind tokens: critical=#D32F2F, high=#F57C00, medium=#FBC02D, low=#388E3C.
 
 ### 8. Enterprise Report PDF
-- `Riport` view uses `ReportGeneratorModal` and `@react-pdf/renderer` to generate the enterprise PDF client-side from the loaded audit report.
-- The modal CTA is centered and shows `PDF letöltés` when available or `PDF letöltés nem elérhető` on generation failure.
-- The confidentiality line `Bizalmas - adózási és transzferár érzékeny információkat tartalmaz.` stays visible below the PDF action.
+- `Riport` view uses `ReportGeneratorModal` and `@react-pdf/renderer` to generate the enterprise PDF client-side from `GET /api/v1/reports/enterprise/{id}`.
+- The modal CTA is centered and shows `PDF letöltés` when available or `Újrapróbálás` on generation failure.
+- A confidentiality line stays visible on the `Riport` tab and on every page of the PDF.
 
 ## UX Rules
 - Severity is visually dominant — color, icon, and label together.
@@ -102,8 +105,8 @@ The frontend provides the document upload workflow and risk dashboard for review
 - Use a 4px spacing rhythm: 4, 8, 12, 16, 20, 24, 32, 40, 48.
 - Use Inter-first/system sans typography with zero letter spacing and no viewport-width font scaling.
 - Cards and panels use 8px maximum radius unless the component is an intentional pill.
-- Hover states use subtle border/background/shadow changes; focus states must be keyboard-visible.
-- **Shadow usage restriction:** Only `buttonPrimary` component uses shadows (`shadow-phantom-button` normal state, `hover:shadow-phantom-lift` on hover). All other components use border and opacity changes for elevation. Do not add new shadow usages to other components.
+- Hover states use subtle border/background changes; focus states must be keyboard-visible.
+- **No shadows:** components use border and opacity for elevation. Do not add shadow classes.
 - Motion must be short and purposeful, and must respect `prefers-reduced-motion`.
 - Responsive behavior must be stable to 320px width without page-level horizontal overflow.
 - Protect long filenames, session IDs, source references, benchmark values, and finding text with truncation, `break-words`, `min-w-0`, or controlled horizontal scrolling.
@@ -116,10 +119,9 @@ The frontend provides the document upload workflow and risk dashboard for review
 - Explicit typing at all integration points.
 
 ## Quality Gates
-- ESLint + Prettier on save.
+- ESLint on save.
 - No TypeScript errors before commit.
 - All async operations have loading and error states.
-- Severity colors match `severity_scoring.json` exactly.
-- Run `npm run lint` and `npm run build` in `app/frontend` after frontend changes.
+- Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` in `app/frontend` after frontend changes, and `npm run test:e2e` when a user flow changes.
 - Check 320px, 375px, 768px, 1024px, and desktop widths for overflow-sensitive dashboard changes.
 - When frontend behavior contracts change, sync `app/frontend/CLAUDE.md`, `.github/agents/frontend.md`, `.claude/agents/frontend.md`, and this file in the same change set.

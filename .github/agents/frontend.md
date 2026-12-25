@@ -18,7 +18,7 @@ Implement and maintain the ingest-first React/Vite dashboard with strict documen
 - Required document-type coverage validation for `master_file`, `local_file`, `contract`, `benchmark_study`, and `invoice` with detailed issue diagnostics.
 - Targeted and bulk file replacement for failed, missing-category, or duplicated-required-category ingest states.
 - Ingest progress and classification result cards for each processed file; processed state hides the upload instruction block and format badge.
-- Re-upload flow from results view via `Újrakezdés` beside the category status, resetting upload state and reopening the picker.
+- Re-upload flow from results view via `Újrakezdés` beside the category status, deleting the documents on the backend and resetting the upload state.
 - Analysis workspace with backend audit lifecycle: start audit, poll status, fetch results.
 - Left analysis panel renders a dynamic 2x3 executive stats grid after successful completion.
 - PDF evidence viewer with citation-page conversion, target-page-first loading, and best-effort quote highlighting.

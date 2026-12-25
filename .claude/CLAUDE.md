@@ -32,7 +32,7 @@ Transfer pricing documentation consistency auditor. Multi-agent AI system for Pw
 
 - Backend: Python FastAPI + Pydantic v2 + ChromaDB
 - Frontend: React 18 + Vite + TypeScript (strict) + Tailwind CSS 3.4
-- Parsing: pypdf + python-docx; LlamaParse optional later
+- Parsing: pypdf + lxml; LlamaParse optional later
 - Embedding: paraphrase-multilingual-MiniLM-L12-v2 for uploaded-document and legal-knowledge retrieval
 - Agent pipeline: mock service as safe local default; Claude-backed agents are opt-in and require configured credentials
 
@@ -71,7 +71,7 @@ Use backend rulesets as the deterministic baseline:
 - React 18 + Vite + Tailwind frontend with strict 5-document ingest guardrails and `phantomDesign` tokens.
 - FastAPI backend with standardized `{success, data, error, meta}` envelope.
 - Batch PDF/DOCX ingest, parsing, ruleset classification with filename overrides, chunking, and ChromaDB indexing through the shared no-telemetry local client factory.
-- Uploads are validated by content, bounded in size and count, and removed with their vectors after 24 hours or through `DELETE /api/v1/documents/{session_id}`.
+- Uploads are validated by content, bounded in size and count, and removed with their vectors 24 hours after the last upload or through `DELETE /api/v1/documents/{session_id}`.
 - Official legal-source catalog service (`official_sources.json`) with hash validation script (`python -m scripts.validate_sources`) and catalog-driven legal RAG indexing (`python -m scripts.index_rulesets`).
 - Audit start uses mock mode by default and fails fast with a sanitized configuration error if real-agent mode is enabled without credentials.
 - Document file retrieval supports inline browser viewing with byte-range responses for faster PDF rendering.
@@ -97,7 +97,7 @@ Use backend rulesets as the deterministic baseline:
 - Strict typing in backend (Pydantic) and frontend (TypeScript strict).
 - Focused context per task — no mixing layers.
 - Defensive prompting: implementation + happy path + edge case checks.
-- Ruff / ESLint / Prettier feedback loops immediately.
+- Ruff / ESLint feedback loops immediately.
 - Fail fast in dev. Graceful degradation in production UX only.
 
 ## Mandatory Official Best Practices

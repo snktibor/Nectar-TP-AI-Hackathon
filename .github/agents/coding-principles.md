@@ -22,3 +22,8 @@ tools: []
 - Duplicated severity logic in multiple layers.
 - Findings without source references.
 - Hidden fallback behavior that changes risk silently.
+
+## Design System Exception Rules
+- **No shadows (frontend):** Components use border and opacity for elevation. Do not add shadow classes.
+- **Rate limiting (backend):** Protect upload (`5/minute`), ingest (`3/minute`), audit-start (`2/minute`), and retrieval (`60/minute`) endpoints against request flooding.
+- **Session TTL (backend):** Session files and vectors expire 24 hours after the last upload; a background task purges them, and `DELETE /documents/{session_id}` removes them at once.
