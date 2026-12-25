@@ -15,14 +15,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
+from app.core.settings import get_settings
 from app.models.schemas import (
     AgentRunResult,
     AuditReport,
-    AuditStatus,
     BenchmarkRisk,
     ConsistencyError,
     DocumentType,
@@ -33,6 +32,7 @@ from app.models.schemas import (
     MissingElement,
     RiskSeverity,
 )
+from app.services.audit_tasks import AuditTaskRegistry, AuditTaskState
 
 logger = logging.getLogger(__name__)
 
@@ -56,44 +56,18 @@ _AGENTS: tuple[tuple[str, DocumentType, str], ...] = (
 _MOCK_MODEL = "claude-sonnet-4-6-mock"
 
 
-# ---------------------------------------------------------------------------
-# In-memory task registry
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class _TaskState:
-    """Mutable per-task record kept in the in-memory registry."""
-
-    audit_task_id: UUID
-    session_id: UUID
-    status: AuditStatus = AuditStatus.PENDING
-    progress: int = 0
-    stage: str = "queued"
-    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    error: ErrorDetail | None = None
-    report: AuditReport | None = None
-    agent_progress: dict[str, str] = field(
-        default_factory=lambda: dict.fromkeys((agent_id for agent_id, _, _ in _AGENTS), "pending")
-    )
-
-
 class MockAgentService:
-    """Async-safe mock pipeline orchestrator with parity to the real one."""
+    """Mock pipeline with the same task lifecycle as the real orchestrator."""
 
-    def __init__(self, *, total_seconds: float = 18.0) -> None:
-        self._tasks: dict[UUID, _TaskState] = {}
-        self._lock = asyncio.Lock()
+    def __init__(self, *, total_seconds: float) -> None:
+        self._tasks = AuditTaskRegistry(agent_id for agent_id, _, _ in _AGENTS)
         self._total_seconds = total_seconds
 
     # -- Public API ---------------------------------------------------------
 
     async def register_task(self, session_id: UUID) -> UUID:
         """Allocate a new task id in PENDING state."""
-        task_id = uuid4()
-        async with self._lock:
-            self._tasks[task_id] = _TaskState(audit_task_id=task_id, session_id=session_id)
+        task_id = self._tasks.register(session_id)
         logger.info(
             "audit task registered task_id=%s session_id=%s mode=mock",
             task_id,
@@ -101,98 +75,44 @@ class MockAgentService:
         )
         return task_id
 
-    async def get_task(self, task_id: UUID) -> _TaskState | None:
-        async with self._lock:
-            return self._tasks.get(task_id)
+    async def get_task(self, task_id: UUID) -> AuditTaskState | None:
+        return self._tasks.get(task_id)
 
     async def run_pipeline(self, task_id: UUID) -> None:
         """Background entry point. Drives a task from PENDING to COMPLETED/FAILED."""
-        state = await self.get_task(task_id)
-        assert state is not None, f"run_pipeline called for unknown task_id={task_id}"
-        assert state.status == AuditStatus.PENDING, (
-            f"run_pipeline expected PENDING, got {state.status} for task_id={task_id}"
-        )
-
+        state = self._tasks.start(task_id, progress=5)
         try:
-            await self._update(
-                task_id,
-                status=AuditStatus.IN_PROGRESS,
-                stage="dispatching_agents",
-                progress=5,
-            )
-
             # Simulate parallel agent runs: mark each agent "running" up-front,
             # then resolve them in a randomised order so the UI can show staggered
             # completion just like the real asyncio.gather pipeline.
-            for agent_id, _, _ in _AGENTS:
-                await self._mark_agent(task_id, agent_id, "running")
-
-            order = list(_AGENTS)
+            order = [agent_id for agent_id, _, _ in _AGENTS]
+            for agent_id in order:
+                self._tasks.mark_agent(state, agent_id, "running")
             random.shuffle(order)
-            per_agent_step = max(1, (95 - 5) // len(order))
-            slice_seconds = self._total_seconds / max(len(order), 1)
-            for agent_id, _, _ in order:
-                await asyncio.sleep(slice_seconds)
-                await self._mark_agent(task_id, agent_id, "ok", add_progress=per_agent_step)
+            for agent_id in order:
+                await asyncio.sleep(self._total_seconds / len(order))
+                self._tasks.mark_agent(state, agent_id, "ok", add_progress=90 // len(order))
 
             report = self._build_mock_report(state.session_id, task_id, state.started_at)
-            await self._update(
-                task_id,
-                status=AuditStatus.COMPLETED,
-                stage="done",
-                progress=100,
-                report=report,
-            )
+            self._tasks.finish(state, stage="done", report=report)
             logger.info("audit task completed task_id=%s mode=mock", task_id)
-
         except asyncio.CancelledError:
-            await self._update(
-                task_id,
-                status=AuditStatus.FAILED,
+            self._tasks.finish(
+                state,
                 stage="cancelled",
                 error=ErrorDetail(code="TASK_CANCELLED", message="Audit task was cancelled."),
             )
             raise
-        except Exception as exc:  # noqa: BLE001 — fail-fast surface for the mock
+        except Exception:
             logger.exception("audit task crashed task_id=%s", task_id)
-            await self._update(
-                task_id,
-                status=AuditStatus.FAILED,
+            self._tasks.finish(
+                state,
                 stage="error",
                 error=ErrorDetail(
                     code="PIPELINE_FAILURE",
                     message="Mock agent pipeline raised an unexpected exception.",
-                    details={"exception": type(exc).__name__, "args": [str(a) for a in exc.args]},
                 ),
             )
-
-    # -- Internal helpers ---------------------------------------------------
-
-    async def _update(self, task_id: UUID, **changes: object) -> None:
-        async with self._lock:
-            state = self._tasks.get(task_id)
-            if state is None:
-                raise KeyError(f"unknown task_id={task_id}")
-            for key, value in changes.items():
-                setattr(state, key, value)
-            state.updated_at = datetime.now(timezone.utc)
-
-    async def _mark_agent(
-        self,
-        task_id: UUID,
-        agent_id: str,
-        agent_status: str,
-        add_progress: int = 0,
-    ) -> None:
-        async with self._lock:
-            state = self._tasks.get(task_id)
-            if state is None:
-                return
-            state.agent_progress[agent_id] = agent_status
-            if add_progress:
-                state.progress = min(95, state.progress + add_progress)
-                state.stage = f"agent:{agent_id}:{agent_status}"
-            state.updated_at = datetime.now(timezone.utc)
 
     # -- Mock content -------------------------------------------------------
 
@@ -206,7 +126,7 @@ class MockAgentService:
         and `agent_runs` contains one entry per agent in `_AGENTS` so the UI
         can render the per-agent telemetry strip.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # ---- Findings (each tagged to one agent via attribution) ---------------
 
@@ -944,6 +864,4 @@ def _attribution(
     )
 
 
-# Module-level singleton — intentionally simple for the PoC. Wired via DI in
-# main.py so endpoints depend on the abstract instance, not the global.
-mock_agent_service = MockAgentService()
+mock_agent_service = MockAgentService(total_seconds=get_settings().mock_audit_seconds)

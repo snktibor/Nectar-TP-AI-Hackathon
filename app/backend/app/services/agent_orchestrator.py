@@ -1,15 +1,8 @@
 """Real multi-agent audit orchestrator.
 
-Replaces the mock pipeline. Same in-memory task registry pattern so the audit
-endpoints don't change. Fans out the five document-type specialist agents in
-parallel via `asyncio.gather`, isolates per-agent failures, and aggregates
-findings into the standard `AuditReport`.
-
-The RAG layer is injected via the `RagService` Protocol — implementation owned
-by the parallel team in `app.services.rag_service`. If that module has not yet
-exposed `query_context`, individual agents will fail fast with clear telemetry
-and the audit still completes (status=`completed` if ≥1 agent succeeded; the
-failing agents leave error rows in `agent_runs`).
+Fans out the specialist agents via `asyncio.gather`, isolates per-agent failures,
+and aggregates findings into the standard `AuditReport`. The audit completes when
+at least one agent succeeded; the failing ones leave error rows in `agent_runs`.
 """
 
 from __future__ import annotations
@@ -17,11 +10,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, runtime_checkable
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from app.agents import AGENT_CLASSES, DocumentTypeAgent, RagService
 from app.core.settings import Settings, get_settings
@@ -35,6 +27,7 @@ from app.models.schemas import (
     MissingElement,
     RiskSeverity,
 )
+from app.services.audit_tasks import AuditTaskRegistry, AuditTaskState
 from app.services.llm_client import LlmClient
 
 logger = logging.getLogger("nectar.orchestrator")
@@ -49,29 +42,6 @@ class AuditConfigurationError(RuntimeError):
 
 
 # ---------------------------------------------------------------------------
-# Task state — structurally compatible with mock_agent_service._TaskState plus
-# the new `agent_progress` map. The audit endpoints only read attributes, so
-# this duck-typed shape is enough.
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class _AgentTaskState:
-    """Mutable per-task record stored in the orchestrator's registry."""
-
-    audit_task_id: UUID
-    session_id: UUID
-    status: AuditStatus = AuditStatus.PENDING
-    progress: int = 0
-    stage: str = "queued"
-    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    error: ErrorDetail | None = None
-    report: AuditReport | None = None
-    agent_progress: dict[str, str] = field(default_factory=dict)
-
-
-# ---------------------------------------------------------------------------
 # Audit service Protocol — both this orchestrator and the mock satisfy it.
 # ---------------------------------------------------------------------------
 
@@ -79,7 +49,7 @@ class _AgentTaskState:
 @runtime_checkable
 class AuditService(Protocol):
     async def register_task(self, session_id: UUID) -> UUID: ...
-    async def get_task(self, task_id: UUID) -> object | None: ...
+    async def get_task(self, task_id: UUID) -> AuditTaskState | None: ...
     async def run_pipeline(self, task_id: UUID) -> None: ...
 
 
@@ -93,7 +63,7 @@ _FINALIZE_WEIGHT = 5
 
 
 class AgentOrchestrator:
-    """Async-safe orchestrator running 5 specialists in parallel."""
+    """Runs every specialist agent of an audit and collects their findings."""
 
     def __init__(
         self,
@@ -104,8 +74,7 @@ class AgentOrchestrator:
         self._settings = settings or get_settings()
         self._llm = llm or LlmClient(self._settings)
         self._rag = rag or _resolve_rag_service()
-        self._tasks: dict[UUID, _AgentTaskState] = {}
-        self._lock = asyncio.Lock()
+        self._tasks = AuditTaskRegistry(cls.agent_id for cls in AGENT_CLASSES)
         # Limits how many agents call the LLM API at the same time so we stay
         # below the Anthropic rate limit and avoid cascading 429 → timeout chains.
         self._api_sem = asyncio.Semaphore(self._settings.agent_max_concurrency)
@@ -113,14 +82,7 @@ class AgentOrchestrator:
     # ---- Public API --------------------------------------------------
 
     async def register_task(self, session_id: UUID) -> UUID:
-        task_id = uuid4()
-        agent_progress = {cls.agent_id: "pending" for cls in AGENT_CLASSES}
-        async with self._lock:
-            self._tasks[task_id] = _AgentTaskState(
-                audit_task_id=task_id,
-                session_id=session_id,
-                agent_progress=agent_progress,
-            )
+        task_id = self._tasks.register(session_id)
         logger.info(
             "audit task registered task_id=%s session_id=%s mode=real",
             task_id,
@@ -128,26 +90,12 @@ class AgentOrchestrator:
         )
         return task_id
 
-    async def get_task(self, task_id: UUID) -> _AgentTaskState | None:
-        async with self._lock:
-            return self._tasks.get(task_id)
+    async def get_task(self, task_id: UUID) -> AuditTaskState | None:
+        return self._tasks.get(task_id)
 
     async def run_pipeline(self, task_id: UUID) -> None:
-        state = await self.get_task(task_id)
-        assert state is not None, f"run_pipeline called for unknown task_id={task_id}"
-        assert state.status == AuditStatus.PENDING, (
-            f"run_pipeline expected PENDING, got {state.status} for task_id={task_id}"
-        )
-
-        await self._update(
-            task_id,
-            status=AuditStatus.IN_PROGRESS,
-            stage="dispatching_agents",
-            progress=_DISPATCH_WEIGHT,
-        )
-
+        state = self._tasks.start(task_id, progress=_DISPATCH_WEIGHT)
         per_agent_weight = (100 - _DISPATCH_WEIGHT - _FINALIZE_WEIGHT) // max(len(AGENT_CLASSES), 1)
-        results: list[AgentRunResult] = []
 
         # Each agent acquires the semaphore before calling the LLM, so at most
         # `agent_max_concurrency` agents hit the API simultaneously.  All agents
@@ -155,7 +103,7 @@ class AgentOrchestrator:
         # in parallel); only the LLM call itself is gated.
         async def _run_one(cls: type[DocumentTypeAgent]) -> AgentRunResult:
             agent = cls(llm=self._llm, rag=self._rag, settings=self._settings)
-            await self._mark_agent(task_id, agent.agent_id, "running")
+            self._tasks.mark_agent(state, agent.agent_id, "running")
             logger.info("agent starting agent_id=%s", agent.agent_id)
             try:
                 async with self._api_sem:
@@ -163,7 +111,7 @@ class AgentOrchestrator:
                         agent.run(state.session_id),
                         timeout=self._settings.agent_timeout_s,
                     )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning("agent timed out agent_id=%s", agent.agent_id)
                 result = _synthetic_failure(
                     agent_cls=cls,
@@ -173,13 +121,13 @@ class AgentOrchestrator:
                     status="timeout",
                 )
             # Surface as telemetry, do not crash the whole audit.
-            except Exception as exc:  # noqa: BLE001
+            except Exception:
                 logger.exception("agent crashed agent_id=%s", agent.agent_id)
                 result = _synthetic_failure(
                     agent_cls=cls,
                     settings=self._settings,
                     code="AGENT_EXCEPTION",
-                    message=f"{type(exc).__name__}: {exc}",
+                    message="The agent stopped because of an unexpected error.",
                     status="error",
                 )
             n_consistency = len(result.consistency_errors)
@@ -203,11 +151,12 @@ class AgentOrchestrator:
                 result.cache_creation_tokens,
                 err_code,
             )
-            await self._mark_agent(
-                task_id,
+            self._tasks.mark_agent(
+                state,
                 agent.agent_id,
                 result.status,
                 add_progress=per_agent_weight,
+                max_progress=100 - _FINALIZE_WEIGHT,
             )
             return result
 
@@ -226,11 +175,9 @@ class AgentOrchestrator:
             + len(report.missing_elements)
         )
         if successful == 0 and total_findings == 0:
-            await self._update(
-                task_id,
-                status=AuditStatus.FAILED,
+            self._tasks.finish(
+                state,
                 stage="all_agents_failed",
-                progress=100,
                 report=report,
                 error=ErrorDetail(
                     code="ALL_AGENTS_FAILED",
@@ -245,16 +192,11 @@ class AgentOrchestrator:
             )
             return
 
-        await self._update(
-            task_id,
-            status=AuditStatus.COMPLETED,
-            stage="done",
-            progress=100,
-            report=report,
-        )
+        self._tasks.finish(state, stage="done", report=report)
         # Per-agent finding count makes "1/6 agents work" debugging trivial.
         per_agent_summary = ", ".join(
-            f"{r.agent_id}={r.status}/{len(r.consistency_errors) + len(r.benchmark_risks) + len(r.missing_elements)}"
+            f"{r.agent_id}={r.status}/"
+            f"{len(r.consistency_errors) + len(r.benchmark_risks) + len(r.missing_elements)}"
             for r in results
         )
         logger.info(
@@ -273,34 +215,6 @@ class AgentOrchestrator:
             target_dir=self._settings.audit_report_dir,
             audit_status=AuditStatus.COMPLETED,
         )
-
-    # ---- Internal ----------------------------------------------------
-
-    async def _update(self, task_id: UUID, **changes: object) -> None:
-        async with self._lock:
-            state = self._tasks.get(task_id)
-            if state is None:
-                raise KeyError(f"unknown task_id={task_id}")
-            for key, value in changes.items():
-                setattr(state, key, value)
-            state.updated_at = datetime.now(timezone.utc)
-
-    async def _mark_agent(
-        self,
-        task_id: UUID,
-        agent_id: str,
-        agent_status: str,
-        add_progress: int = 0,
-    ) -> None:
-        async with self._lock:
-            state = self._tasks.get(task_id)
-            if state is None:
-                return
-            state.agent_progress[agent_id] = agent_status
-            if add_progress:
-                state.progress = min(100 - _FINALIZE_WEIGHT, state.progress + add_progress)
-                state.stage = f"agent:{agent_id}:{agent_status}"
-            state.updated_at = datetime.now(timezone.utc)
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +238,7 @@ def _dump_report_to_disk(
         return
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
-        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
+        ts = datetime.now(UTC).strftime("%Y-%m-%d_%H-%M-%S")
         short_id = str(report.audit_task_id)[:8]
         path = target_dir / f"audit_{ts}_{short_id}.json"
         envelope = {
@@ -334,12 +248,11 @@ def _dump_report_to_disk(
         with path.open("w", encoding="utf-8") as fh:
             json.dump(envelope, fh, ensure_ascii=False, indent=2)
         logger.info("audit report saved path=%s", path)
-    except Exception as exc:  # noqa: BLE001 — never crash the audit on disk I/O
+    except Exception as exc:
         logger.warning(
-            "failed to save audit report to %s: %s: %s",
+            "failed to save audit report to %s: error=%s",
             target_dir,
             type(exc).__name__,
-            exc,
         )
 
 
@@ -351,7 +264,7 @@ def _synthetic_failure(
     status: str,
 ) -> AgentRunResult:
     """Build an `AgentRunResult` for an agent that crashed or timed out."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return AgentRunResult(
         agent_id=agent_cls.agent_id,
         doc_type_scope=agent_cls.doc_type,
@@ -364,7 +277,7 @@ def _synthetic_failure(
     )
 
 
-def _aggregate_report(state: _AgentTaskState, results: list[AgentRunResult]) -> AuditReport:
+def _aggregate_report(state: AuditTaskState, results: list[AgentRunResult]) -> AuditReport:
     """Flatten findings from agent runs into the canonical report.
 
     Findings from agents that hit the tool-iteration cap are still included:
@@ -397,7 +310,7 @@ def _aggregate_report(state: _AgentTaskState, results: list[AgentRunResult]) -> 
     return AuditReport(
         audit_task_id=state.audit_task_id,
         session_id=state.session_id,
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
         consistency_errors=consistency,
         benchmark_risks=benchmark,
         missing_elements=missing,
@@ -418,7 +331,7 @@ def _resolve_rag_service() -> RagService:
     """
     from app.services.rag_service import rag_service as _rag
 
-    return _rag  # type: ignore[return-value]  # satisfies Protocol via query_context
+    return _rag
 
 
 # ---------------------------------------------------------------------------
@@ -433,7 +346,7 @@ def get_audit_service() -> AuditService:
     """Return the active audit service.
 
     Selection rule: `settings.use_real_agents` decides between the real
-    `AgentOrchestrator` (5 specialists, parallel, real LLM) and the legacy
+    `AgentOrchestrator` (specialist agents, real LLM) and the
     `mock_agent_service` (synthetic findings, no LLM). The choice is taken
     once per process; toggling at runtime is intentionally not supported.
     """
@@ -445,11 +358,11 @@ def get_audit_service() -> AuditService:
                 "ANTHROPIC_API_KEY. Set NECTAR_USE_REAL_AGENTS=false to run "
                 "the deterministic mock pipeline without external LLM calls."
             )
-        global _orchestrator
+        global _orchestrator  # noqa: PLW0603 - lazy process-wide singleton
         if _orchestrator is None:
             _orchestrator = AgentOrchestrator(settings=settings)
         return _orchestrator
 
     from app.services.mock_agent_service import mock_agent_service
 
-    return mock_agent_service  # type: ignore[return-value]  # duck-typed via Protocol
+    return mock_agent_service

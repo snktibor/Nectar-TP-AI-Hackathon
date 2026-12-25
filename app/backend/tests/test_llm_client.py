@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
+
 import pytest
 from pydantic import SecretStr
 
@@ -94,3 +97,24 @@ async def test_temperature_must_be_zero_invariant(scripted_factory) -> None:
             tools=[],
             temperature=0.7,
         )
+
+
+@pytest.mark.asyncio
+async def test_call_starts_are_spaced_by_the_configured_interval(scripted_factory) -> None:
+    turn = ScriptedTurn(stop_reason="end_turn", content=[text_block("ok")], usage=usage())
+    settings = Settings(anthropic_api_key=SecretStr("test-key"), min_call_interval_s=0.2)  # type: ignore[arg-type]
+    client = LlmClient(settings=settings, client=scripted_factory([turn] * 3))  # type: ignore[arg-type]
+
+    async def call() -> None:
+        await client.create(
+            model="claude-sonnet-4-6",
+            system=[{"type": "text", "text": "s"}],
+            messages=[{"role": "user", "content": "go"}],
+            tools=[],
+        )
+
+    started = time.monotonic()
+    await asyncio.gather(call(), call(), call())
+
+    # The first call is immediate and the other two wait for one interval each.
+    assert time.monotonic() - started >= 0.38

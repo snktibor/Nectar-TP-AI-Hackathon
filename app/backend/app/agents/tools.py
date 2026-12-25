@@ -12,6 +12,10 @@ from app.services.llm_client import ToolSchema
 TOOL_SEARCH_CONTEXT = "search_context"
 TOOL_RECORD_FINDING = "record_finding"
 
+# Enforced by the dispatcher as well: the schema is only a hint to the model.
+MAX_QUERY_LENGTH = 500
+MAX_SEARCH_RESULTS = 20
+
 SEARCH_CONTEXT: ToolSchema = {
     "name": TOOL_SEARCH_CONTEXT,
     "description": (
@@ -28,15 +32,14 @@ SEARCH_CONTEXT: ToolSchema = {
                 "type": "string",
                 "description": "Natural-language query, in English or Hungarian.",
                 "minLength": 1,
-                "maxLength": 500,
+                "maxLength": MAX_QUERY_LENGTH,
                 "pattern": "^[\\p{L}\\p{N}\\p{P}\\p{Z}\\-_.,:;!?()\\[\\]{}\"'&@#+=/<>%$\\*]+$"
             },
             "n_results": {
                 "type": "integer",
-                "description": "How many chunks to return (1-20, default 5).",
+                "description": "How many chunks to return (1-20).",
                 "minimum": 1,
-                "maximum": 20,
-                "default": 5,
+                "maximum": MAX_SEARCH_RESULTS,
             },
         },
         "required": ["query"],
@@ -202,7 +205,8 @@ VERIFY_TAX_NUMBER: ToolSchema = {
                     "The numeric or alphanumeric VAT identifier WITHOUT the country-code prefix "
                     "(e.g. '123456789' not 'DE123456789')."
                 ),
-                "minLength": 1,
+                "minLength": 2,
+                "maxLength": 14,
             },
         },
         "required": ["country_code", "vat_number"],

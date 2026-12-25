@@ -22,7 +22,6 @@ from tests.conftest import (
     usage,
 )
 
-
 # ---------------------------------------------------------------------------
 # Test agent: bound to MASTER_FILE so we can run it without prompt files
 # being required for other types. Uses an inline prompt path.
@@ -76,7 +75,9 @@ async def test_happy_path_records_finding(scripted_factory) -> None:
                     {
                         "kind": "consistency_error",
                         "payload": {
-                            "description": "R&D centralization claim contradicts local function description.",
+                            "description": (
+                                "R&D centralization claim contradicts local function description."
+                            ),
                             "severity": "high",
                             "locations": [{"filename": "master_file.pdf", "line_numbers": [42]}],
                         },
@@ -184,7 +185,10 @@ async def test_hallucinated_citation_is_rejected(scripted_factory) -> None:
                             {"filename": "master_file.pdf", "page": 1, "chunk_index": 0}
                         ],
                         "confidence": 0.7,
-                        "reasoning": "Functional analysis is mandatory under OECD TPG Ch.V; absent in the retrieved evidence.",
+                        "reasoning": (
+                            "Functional analysis is mandatory under OECD TPG Ch.V; "
+                            "absent in the retrieved evidence."
+                        ),
                     },
                 )
             ],
@@ -257,7 +261,11 @@ async def test_invalid_payload_schema_rejected(scripted_factory) -> None:
                             "severity": "banana",  # invalid
                         },
                         "evidence_chunks": [
-                            {"filename": chunk.filename, "page": chunk.page, "chunk_index": chunk.chunk_index}
+                            {
+                                "filename": chunk.filename,
+                                "page": chunk.page,
+                                "chunk_index": chunk.chunk_index,
+                            }
                         ],
                         "confidence": 0.5,
                         "reasoning": "invalid severity test",

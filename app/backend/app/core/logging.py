@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Final
 
@@ -51,16 +52,14 @@ class _AutoFlushFileHandler(logging.FileHandler):
     the log on disk is always current.
     """
 
-    def emit(self, record: logging.LogRecord) -> None:  # noqa: D401
+    def emit(self, record: logging.LogRecord) -> None:
         super().emit(record)
         # ``self.stream`` may be None if the handler is in a half-closed state;
         # FileHandler.emit normally guards this, but flush() needs it too.
         if self.stream is not None:
-            try:
+            # The stream can already be closed during interpreter shutdown.
+            with suppress(ValueError, OSError):
                 self.stream.flush()
-            except (ValueError, OSError):
-                # Closed stream during interpreter shutdown — nothing to do.
-                pass
 
 _REDACTED_PLACEHOLDER: Final[str] = "<redacted>"
 _FACTORY_INSTALLED_FLAG: Final[str] = "_nectar_redact_installed"
@@ -122,7 +121,7 @@ class RedactingFilter(logging.Filter):
         self._keys = frozenset(k.lower() for k in redact_keys)
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.args = _scrub_args(record.args, self._keys)
+        record.args = _scrub_args(record.args, self._keys)  # type: ignore[assignment]
         for key in list(record.__dict__.keys()):
             if key in _LOGRECORD_BUILTIN_KEYS:
                 continue

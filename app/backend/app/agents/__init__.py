@@ -31,12 +31,12 @@ AGENT_CLASSES: tuple[type[DocumentTypeAgent], ...] = (
 
 __all__ = (
     "AGENT_CLASSES",
-    "DocumentTypeAgent",
-    "RagService",
-    "MasterFileAgent",
-    "LocalFileAgent",
     "BenchmarkAgent",
     "ContractAgent",
-    "InvoiceAgent",
     "CrossDocConsistencyAgent",
+    "DocumentTypeAgent",
+    "InvoiceAgent",
+    "LocalFileAgent",
+    "MasterFileAgent",
+    "RagService",
 )

@@ -15,7 +15,8 @@ logger = logging.getLogger("nectar.services.tax_api")
 
 _VIES_BASE = "https://ec.europa.eu/taxation_customs/vies/rest-api/ms/{cc}/vat/{vat}"
 _TIMEOUT = 10.0
-_COUNTRY_CODE_PATTERN = re.compile(r"^[A-Z]{2}$")
+_COUNTRY_CODE_PATTERN = re.compile(r"[A-Z]{2}")
+_VAT_NUMBER_PATTERN = re.compile(r"[A-Z0-9+*]{2,14}")
 
 
 async def verify_tax_number(country_code: str, vat_number: str) -> dict[str, object]:
@@ -23,21 +24,17 @@ async def verify_tax_number(country_code: str, vat_number: str) -> dict[str, obj
 
     Keys: is_valid (bool), company_name (str), company_address (str), source (str).
 
-    Validates country_code against ISO 3166-1 alpha-2 format (2 uppercase letters).
+    An ``error`` key is added when the number could not be checked at all.
     """
     cc = country_code.upper().strip()
-    vat = vat_number.strip()
+    vat = re.sub(r"[\s.-]", "", vat_number).upper()
 
-    # SSRF hardening: validate country_code format strictly.
-    if not _COUNTRY_CODE_PATTERN.match(cc):
-        logger.warning("invalid country code format: %s", cc)
-        return {
-            "is_valid": False,
-            "company_name": "",
-            "company_address": "",
-            "source": "TAX_API",
-            "error": f"Invalid country code format: {cc}",
-        }
+    # Both values end up in the registry URL and originate from document text,
+    # so anything but the plain registry formats is refused (SSRF, path injection).
+    if not _COUNTRY_CODE_PATTERN.fullmatch(cc):
+        return _error_result("TAX_API", "Invalid country code format.")
+    if not _VAT_NUMBER_PATTERN.fullmatch(vat):
+        return _error_result("TAX_API", "Invalid VAT number format.")
 
     if cc == "HU":
         return _mock_nav(vat)
@@ -73,11 +70,13 @@ async def _query_vies(country_code: str, vat_number: str) -> dict[str, object]:
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPStatusError as exc:
-        logger.warning("VIES HTTP error %s for %s%s", exc.response.status_code, country_code, vat_number)
-        return _vies_error_result(country_code, vat_number, f"HTTP {exc.response.status_code}")
-    except httpx.RequestError as exc:
-        logger.warning("VIES request error for %s%s: %s", country_code, vat_number, exc)
-        return _vies_error_result(country_code, vat_number, str(exc))
+        logger.warning(
+            "VIES HTTP error status=%d country=%s", exc.response.status_code, country_code
+        )
+        return _error_result("EU_VIES_API_LIVE", "The registry rejected the lookup.")
+    except (httpx.RequestError, ValueError) as exc:
+        logger.warning("VIES lookup failed error=%s country=%s", type(exc).__name__, country_code)
+        return _error_result("EU_VIES_API_LIVE", "The registry could not be reached.")
 
     is_valid: bool = bool(data.get("isValid", False))
     company_name: str = data.get("name") or ""
@@ -91,11 +90,11 @@ async def _query_vies(country_code: str, vat_number: str) -> dict[str, object]:
     }
 
 
-def _vies_error_result(country_code: str, vat_number: str, reason: str) -> dict[str, object]:
+def _error_result(source: str, reason: str) -> dict[str, object]:
     return {
         "is_valid": False,
         "company_name": "",
         "company_address": "",
-        "source": "EU_VIES_API_LIVE",
-        "error": f"Registry lookup failed for {country_code}{vat_number}: {reason}",
+        "source": source,
+        "error": reason,
     }

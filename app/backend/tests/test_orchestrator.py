@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC
 from uuid import uuid4
 
 import pytest
@@ -48,9 +49,10 @@ def _patch_agent_run(monkeypatch, agent_cls: type[DocumentTypeAgent], behaviour)
 
 @pytest.mark.asyncio
 async def test_all_agents_succeed(monkeypatch, fake_rag: FakeRagService) -> None:
+    from datetime import datetime
+
     from app.agents import AGENT_CLASSES
     from app.models.schemas import AgentRunResult
-    from datetime import datetime, timezone
 
     async def _success(self, session_id):
         await asyncio.sleep(0)
@@ -59,8 +61,8 @@ async def test_all_agents_succeed(monkeypatch, fake_rag: FakeRagService) -> None
             doc_type_scope=self.doc_type,
             prompt_version=self.prompt_version,
             model="claude-sonnet-4-6",
-            started_at=datetime.now(timezone.utc),
-            finished_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
             tool_calls=1,
             input_tokens=10,
             output_tokens=5,
@@ -96,9 +98,10 @@ async def test_all_agents_succeed(monkeypatch, fake_rag: FakeRagService) -> None
 
 @pytest.mark.asyncio
 async def test_one_agent_times_out(monkeypatch, fake_rag: FakeRagService) -> None:
+    from datetime import datetime
+
     from app.agents import AGENT_CLASSES, MasterFileAgent
     from app.models.schemas import AgentRunResult
-    from datetime import datetime, timezone
 
     async def _success(self, session_id):
         await asyncio.sleep(0)
@@ -107,14 +110,14 @@ async def test_one_agent_times_out(monkeypatch, fake_rag: FakeRagService) -> Non
             doc_type_scope=self.doc_type,
             prompt_version=self.prompt_version,
             model="claude-sonnet-4-6",
-            started_at=datetime.now(timezone.utc),
-            finished_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
+            finished_at=datetime.now(UTC),
             status="ok",
         )
 
     async def _slow(self, session_id):
         await asyncio.sleep(10)
-        return None  # never reached
+        # never reached
 
     for cls in AGENT_CLASSES:
         if cls is MasterFileAgent:

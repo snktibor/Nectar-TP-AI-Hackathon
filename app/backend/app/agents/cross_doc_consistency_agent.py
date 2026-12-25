@@ -5,8 +5,8 @@ the session AND the legal knowledge collection in a single fan-out, so it
 can detect contradictions BETWEEN documents and between a document and the
 cited law.
 
-The dispatcher in `base.py` is reused; only the search-context handler is
-overridden so the RAG call does not filter by `doc_type`.
+The dispatcher in `base.py` is reused; only the retrieval step is overridden, so
+the RAG call does not filter by `doc_type`.
 """
 
 from __future__ import annotations
@@ -15,8 +15,10 @@ from pathlib import Path
 from typing import ClassVar, Protocol, runtime_checkable
 from uuid import UUID
 
-from app.agents.base import ChunkKey, DocumentTypeAgent, _format_chunks
+from app.agents.base import DocumentTypeAgent
 from app.models.schemas import DocumentType, EvidenceChunk
+
+_CROSS_DOC_N_RESULTS = 8
 
 
 @runtime_checkable
@@ -54,36 +56,15 @@ class CrossDocConsistencyAgent(DocumentTypeAgent):
             "cite at least two evidence chunks from different sources."
         )
 
-    async def _handle_search_context(
-        self,
-        session_id: UUID,
-        tool_input: dict[str, object],
-        seen: set[ChunkKey],
-        seen_lookup: dict[ChunkKey, "EvidenceChunk"],
-    ) -> tuple[str, bool]:
-        query_raw = tool_input.get("query")
-        if not isinstance(query_raw, str) or not query_raw.strip():
-            return ("query is required and must be a non-empty string.", True)
-        n_raw = tool_input.get("n_results", 8)
-        try:
-            n_results = max(1, min(20, int(n_raw)))
-        except (TypeError, ValueError):
-            return ("n_results must be an integer in [1,20].", True)
+    @property
+    def _default_n_results(self) -> int:
+        return _CROSS_DOC_N_RESULTS
 
-        rag = self._rag
-        if not hasattr(rag, "query_cross_doc_context"):
-            return (
-                "Configured RAG service does not support cross-document "
-                "retrieval (missing query_cross_doc_context).",
-                True,
-            )
-        chunks = await rag.query_cross_doc_context(  # type: ignore[attr-defined]
-            session_id=session_id,
-            query=query_raw,
-            n_results=n_results,
+    async def _retrieve(
+        self, session_id: UUID, query: str, n_results: int
+    ) -> list[EvidenceChunk]:
+        if not isinstance(self._rag, CrossDocRagService):
+            raise TypeError("The configured RAG service has no cross-document retrieval.")
+        return await self._rag.query_cross_doc_context(
+            session_id=session_id, query=query, n_results=n_results
         )
-        for chunk in chunks:
-            key = (chunk.filename, chunk.page, chunk.chunk_index)
-            seen.add(key)
-            seen_lookup[key] = chunk
-        return (_format_chunks(chunks), False)

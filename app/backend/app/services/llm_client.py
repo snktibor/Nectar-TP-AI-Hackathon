@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Literal, TypedDict, Union, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 import anthropic
 import httpx
@@ -29,10 +29,8 @@ from tenacity import (
     stop_after_attempt,
     wait_exponential,
 )
-from typing_extensions import NotRequired
 
 from app.core.settings import Settings, get_settings
-
 
 # ---------------------------------------------------------------------------
 # Typed inputs — minimal mirrors of Anthropic SDK shapes we depend on.
@@ -75,12 +73,12 @@ class ToolResultBlockParam(TypedDict):
     is_error: NotRequired[bool]
 
 
-ContentBlockParam = Union[TextBlockParam, ToolUseBlockParam, ToolResultBlockParam]
+ContentBlockParam = TextBlockParam | ToolUseBlockParam | ToolResultBlockParam
 
 
 class MessageParam(TypedDict):
     role: Literal["user", "assistant"]
-    content: Union[str, list[ContentBlockParam]]
+    content: str | list[ContentBlockParam]
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +109,7 @@ class ToolUseContentBlock(BaseModel):
     input: dict[str, object]
 
 
-ContentBlock = Union[TextContentBlock, ToolUseContentBlock]
+ContentBlock = TextContentBlock | ToolUseContentBlock
 StopReason = Literal["end_turn", "tool_use", "max_tokens"]
 
 
@@ -185,14 +183,15 @@ class LlmClient:
     def _ensure_client(self) -> AsyncAnthropic:
         """Build the SDK client on first use; raise a clear error if the key is missing."""
         if self._client is None:
-            if not self._settings.has_anthropic_credentials:
+            api_key = self._settings.anthropic_api_key
+            if api_key is None or not self._settings.has_anthropic_credentials:
                 raise RuntimeError(
                     "Anthropic API key is not configured. Set NECTAR_ANTHROPIC_API_KEY "
                     "(or ANTHROPIC_API_KEY) before invoking LLM agents, or run with "
                     "NECTAR_USE_REAL_AGENTS=false to fall back to the mock pipeline."
                 )
             self._client = AsyncAnthropic(
-                api_key=self._settings.anthropic_api_key.get_secret_value(),
+                api_key=api_key.get_secret_value(),
                 # The SDK handles 429 with Retry-After-aware backoff. We hand the
                 # retry count setting here so it matches our settings, and tenacity
                 # does NOT duplicate this for 429 (see _is_retryable).
@@ -237,7 +236,7 @@ class LlmClient:
 
         async for attempt in retrying:
             with attempt:
-                raw = await client.messages.create(
+                raw = await client.messages.create(  # type: ignore[call-overload]
                     model=model,
                     system=cast(object, system),  # SDK accepts list[dict] at runtime
                     messages=cast(object, messages),
