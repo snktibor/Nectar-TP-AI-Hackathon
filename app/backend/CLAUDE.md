@@ -17,7 +17,7 @@ Python FastAPI backend for a transfer pricing documentation consistency auditor.
 - `app/services/` — parser, classifier, chunker, vector store, Chroma client factory, ingest pipeline, session store, retention, mock audit service, real-agent orchestrator, shared audit task registry, LLM adapter
 - `app/models/` — Pydantic DTOs and domain models
 - `app/api/v1/endpoints/` — FastAPI route handlers (thin, delegate to services)
-- `data/chromadb/` — generated local ChromaDB persistence data
+- `data/chromadb/` — generated local ChromaDB persistence data; `data/chromadb/legal/` holds the legal corpus, built with `python -m scripts.index_rulesets`
 
 ## Critical Rules
 
@@ -32,7 +32,7 @@ Python FastAPI backend for a transfer pricing documentation consistency auditor.
 - Full type hints everywhere. No `Any` or bare `dict` in public APIs.
 - Ruff for lint/format. Fail fast in dev mode.
 - No document content in logs, including agent queries and finding descriptions. Treat uploads as confidential.
-- CORS must use explicit origin allowlist from settings; wildcard origins are disallowed.
+- CORS must use explicit origin allowlist from settings; wildcard origins are refused at startup.
 - 500 responses must not expose internal exception class names or stack details in API payloads.
 - Real-agent audit mode must fail fast before background task scheduling when provider credentials are missing.
 - Chroma product telemetry is disabled by default for confidential local document processing.
@@ -40,7 +40,7 @@ Python FastAPI backend for a transfer pricing documentation consistency auditor.
 ### Security & Reliability Rules
 
 - **Rate limiting:** Protect upload (5/minute), ingest (3/minute), audit-start (2/minute), and retrieval (60/minute) endpoints via slowapi. The 429 response uses the standard envelope (`RATE_LIMITED`) and `Retry-After`.
-- **Session TTL:** Session files live in memory and their vectors in ChromaDB for 24 hours after the last upload. `services/store_cleanup.py` then wipes the deleted text and vectors from the ChromaDB files, because Chroma only unlinks them. `services/retention.py` purges both, and the audit reports held in memory, at startup and every 15 minutes; `DELETE /documents/{session_id}` removes them at once, after any running ingest of that session. Files share a memory budget (`NECTAR_MAX_SESSION_STORE_BYTES`); uploads that do not fit are refused with 507 and never push out another session. Report files in `NECTAR_AUDIT_REPORT_DIR` are not purged.
+- **Session TTL:** Session files live in memory and their vectors in ChromaDB for 24 hours after the last upload. `services/store_cleanup.py` then wipes the deleted text, its full-text index entries and the vectors from the ChromaDB files, because Chroma only unlinks them. The legal corpus has a store of its own (`legal/` in the ChromaDB folder), because wiping rewrites the whole store. `services/retention.py` purges both, and the audit reports held in memory, at startup and every 15 minutes; `DELETE /documents/{session_id}` removes them at once, after any running ingest of that session. Files share a memory budget (`NECTAR_MAX_SESSION_STORE_BYTES`); uploads that do not fit are refused with 507 and never push out another session. Report files in `NECTAR_AUDIT_REPORT_DIR` are not purged.
 - **Upload validation:** `services/upload_validation.py` sanitizes names and checks the real content (PDF signature, DOCX structure, decompression limits). Defaults: 50 MB per file, 10 files, 250 MB per request, enforced on streamed bodies too. A rejected batch stores nothing, and a file that cannot be read leaves its earlier version in place.
 - **Isolated parsing:** `services/isolated_parser.py` extracts text in a child process without credentials, killed when the files of one request have used `NECTAR_PARSE_TIMEOUT_S` (120 s) together. A request is also limited to 2,000,000 characters of text, because indexing cannot be interrupted. Never parse an upload inside the server process.
 - **Security headers:** `core/http_security.py` sets `nosniff`, `DENY` framing, `no-referrer`, and `no-store` on every response (legal-source files are public and may be cached). Validation errors never echo the rejected input.

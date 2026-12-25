@@ -51,6 +51,9 @@ class LegalSourceSectionConfig(BaseModel):
     label: str = Field(..., min_length=1)
     title: str = Field(..., min_length=1)
     page_hint: int | None = Field(default=None, ge=0, description="0-based PDF page.")
+    page_end: int | None = Field(
+        default=None, ge=0, description="Last 0-based PDF page that is mainly about the section."
+    )
     citation_label: str = Field(..., min_length=1)
 
 
@@ -235,7 +238,10 @@ def source_section_for_page(
     source: LegalSourceConfig,
     page_number: int,
 ) -> LegalSourceSectionConfig | None:
-    """Return the section that a 1-based PDF page belongs to. Page hints are 0-based."""
+    """Return the section that a 1-based PDF page belongs to. Page hints are 0-based.
+
+    Pages outside the listed sections have none, so only the source is cited for them.
+    """
     eligible_sections = [
         section
         for section in source.sections
@@ -243,7 +249,9 @@ def source_section_for_page(
     ]
     if not eligible_sections:
         return None
-    return max(eligible_sections, key=lambda section: section.page_hint or 0)
+    section = max(eligible_sections, key=lambda section: section.page_hint or 0)
+    is_inside = section.page_end is None or page_number <= section.page_end + 1
+    return section if is_inside else None
 
 
 def compute_sha256(path: Path) -> str:
@@ -355,6 +363,7 @@ def to_public_source(source: LegalSourceConfig) -> LegalSource:
                 label=section.label,
                 title=section.title,
                 page_hint=section.page_hint,
+                page_end=section.page_end,
                 citation_label=section.citation_label,
             )
             for section in source.sections

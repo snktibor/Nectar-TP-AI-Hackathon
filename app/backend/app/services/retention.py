@@ -29,7 +29,9 @@ async def purge_expired_data(session_store: SessionStore) -> None:
     sessions = session_store.purge_expired()
     audits = purge_expired_audits(SESSION_TTL)
     try:
-        collections = await asyncio.to_thread(delete_expired_documents, SESSION_TTL)
+        collections = await asyncio.to_thread(
+            delete_expired_documents, SESSION_TTL, session_store.live_session_ids()
+        )
     except Exception as exc:
         logger.error("vector retention failed: error=%s", type(exc).__name__)
         return

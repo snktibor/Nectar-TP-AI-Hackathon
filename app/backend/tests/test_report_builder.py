@@ -79,6 +79,8 @@ def test_build_enterprise_report_payload_computes_expected_sections() -> None:
         ("A 45/2025. (XII. 23.) NGM rendelet szerint hiányos. Pótolni kell.",
          "A 45/2025. (XII. 23.) NGM rendelet szerint hiányos"),
         ("A Tao. tv. 18. § szerint eltér.", "A Tao. tv. 18. § szerint eltér"),
+        ("A HIG Manufacturing Kft. Local File hiányos. Pótolni kell.",
+         "A HIG Manufacturing Kft. Local File hiányos"),
         ("", "Megállapítás"),
     ],
 )

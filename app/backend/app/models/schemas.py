@@ -201,6 +201,9 @@ class LegalSourceSection(BaseModel):
     label: str = Field(..., min_length=1)
     title: str = Field(..., min_length=1)
     page_hint: int | None = Field(default=None, ge=0, description="0-based PDF page.")
+    page_end: int | None = Field(
+        default=None, ge=0, description="Last 0-based PDF page that is mainly about the section."
+    )
     citation_label: str = Field(..., min_length=1)
 
 

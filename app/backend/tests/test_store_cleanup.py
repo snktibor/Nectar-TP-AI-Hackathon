@@ -10,11 +10,13 @@ import pytest
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
 from app.core.settings import get_settings
-from app.services import vector_store
+from app.services import store_cleanup, vector_store
 from app.services.chroma_client import create_persistent_chroma_client
 from app.services.chunker import chunk_document
 
-_MARKER = "TITKOS-ADAT-4711"
+# The full-text index stores groups of three characters. "жqx" occurs nowhere else.
+_MARKER = "TITKOS-ADAT-4711 жqx"
+_INDEX_ENTRY = "жqx"
 
 
 class _ConstantEmbedding(EmbeddingFunction[Documents]):
@@ -57,6 +59,7 @@ def test_deleted_text_is_erased_from_disk(store) -> None:
     assert vector_store.delete_session_documents(deleted) == 1
 
     assert not _is_on_disk(store, _MARKER)
+    assert not _is_on_disk(store, _INDEX_ENTRY)
     collection = create_persistent_chroma_client().get_collection(
         vector_store.document_collection_name(kept_document),
         embedding_function=_ConstantEmbedding(),
@@ -77,6 +80,29 @@ def test_vectors_of_deleted_documents_are_erased(store) -> None:
     # Windows keeps the emptied files until ChromaDB closes them.
     left = [path for path in store.rglob("*") if path.is_file() and path.stat().st_size]
     assert {path.name for path in left} == {"chroma.sqlite3", "notes.txt"}
+
+
+def test_a_locked_vector_folder_does_not_keep_the_others(store, monkeypatch) -> None:
+    folders = [store / str(UUID(int=number)) for number in range(3)]
+    for folder in folders:
+        folder.mkdir()
+        (folder / "data_level0.bin").write_bytes(b"vector")
+    erase = store_cleanup._erase_folder
+
+    def erase_unless_locked(folder) -> None:
+        if folder == folders[0]:
+            raise PermissionError
+        erase(folder)
+
+    monkeypatch.setattr(store_cleanup, "_erase_folder", erase_unless_locked)
+    session_id = uuid4()
+    _store(session_id, _MARKER)
+    vector_store.delete_session_documents(session_id)
+    assert [folder.exists() for folder in folders] == [True, False, False]
+
+    monkeypatch.setattr(store_cleanup, "_erase_folder", erase)
+    vector_store.delete_expired_documents(timedelta(hours=24))
+    assert not folders[0].exists()
 
 
 def test_documents_can_be_stored_while_others_are_erased(store) -> None:
@@ -120,6 +146,7 @@ def test_retention_looks_at_the_last_upload_of_a_session(store) -> None:
 
     for collection in client.list_collections():
         _make_old(collection)
+    assert vector_store.delete_expired_documents(timedelta(hours=24), {session_id}) == 0
     assert vector_store.delete_expired_documents(timedelta(hours=24)) == 2
 
 

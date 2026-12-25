@@ -18,6 +18,7 @@ from app.services import document_parser, isolated_parser
 from app.services.chunker import chunk_document
 from app.services.document_parser import PageContent, parse_document
 from app.services.isolated_parser import parse_batch
+from app.services.upload_validation import validate_content
 
 
 def _docx() -> bytes:
@@ -154,17 +155,86 @@ def test_broken_surrogates_are_replaced() -> None:
     assert pages == [PageContent(1, "a\ufffdb \U0001f600")]
 
 
-def test_only_the_main_docx_part_is_read() -> None:
+def _docx_with_main_part(name: str) -> bytes:
+    """Move the text to another part and leave a decoy at the usual place."""
     source, target = io.BytesIO(_docx()), io.BytesIO()
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, "w") as new:
-        for name in old.namelist():
-            data = old.read(name)
-            if name == "_rels/.rels":
-                data = data.replace(b"word/document.xml", b"word/media/hidden.bin")
-            new.writestr(name, data)
-        new.writestr("word/media/hidden.bin", old.read("word/document.xml").replace(b"HIG", b"XXX"))
+        for part in old.namelist():
+            data = old.read(part)
+            if part == "_rels/.rels":
+                data = data.replace(b"word/document.xml", name.encode())
+            elif part == "word/document.xml":
+                new.writestr(name, data)
+                data = data.replace(b"HIG", b"XXX")
+            new.writestr(part, data)
+    return target.getvalue()
 
-    assert "HIG-2024-04" in parse_document("a.docx", target.getvalue()).pages[0].text
+
+def test_the_part_that_word_shows_is_read() -> None:
+    content = _docx_with_main_part("word/document2.xml")
+
+    validate_content("a.docx", content)
+    assert "HIG-2024-04" in parse_document("a.docx", content).pages[0].text
+
+
+def test_a_main_part_that_evades_the_size_limits_is_refused() -> None:
+    parsed = parse_document("a.docx", _docx_with_main_part("word/media/hidden.bin"))
+
+    assert (parsed.pages, parsed.error) == ([], document_parser.UNREADABLE_MESSAGE)
+
+
+def _p(content: str) -> str:
+    return f"<w:p>{content}</w:p>"
+
+
+def _r(text: str) -> str:
+    return f"<w:r><w:t>{text}</w:t></w:r>"
+
+
+def _control(content: str) -> str:
+    return f"<w:sdt><w:sdtPr/><w:sdtContent>{content}</w:sdtContent></w:sdt>"
+
+
+_TEXT_BOX = (
+    '<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/'
+    'markup-compatibility/2006"><mc:Choice Requires="wps"><w:txbxContent>{0}</w:txbxContent>'
+    "</mc:Choice><mc:Fallback><w:txbxContent>{0}</w:txbxContent></mc:Fallback>"
+    "</mc:AlternateContent></w:r>"
+).format(_p(_r("keret")))
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (_p("<w:r><w:t>3</w:t><w:noBreakHyphen/><w:t>5 %</w:t></w:r>"), "3-5 %"),
+        (_p("<w:r><w:t>Összeg</w:t><w:ptab/><w:t>100 Ft</w:t></w:r>"), "Összeg\t100 Ft"),
+        (_p('<w:pPr><w:tabs><w:tab w:val="left"/></w:tabs></w:pPr>' + _r("szöveg")), "szöveg"),
+        (_control(_p(_r("vezérlőben"))), "vezérlőben"),
+        (_control(f"<w:tbl><w:tr>{_cell('a')}{_cell('b')}</w:tr></w:tbl>"), "a | b"),
+        (
+            "<w:tbl>" + _control("<w:tr>" + _cell("a") + _control(_cell("b")) + "</w:tr>")
+            + "</w:tbl>",
+            "a | b",
+        ),
+        (_p(_r("előtte") + _TEXT_BOX + _r("utána")), "előtte\nkeret\nutána"),
+        (f"<w:tbl><w:tr><w:tc>{_p(_r('x') + _TEXT_BOX)}</w:tc></w:tr></w:tbl>", "x keret"),
+        (_p(f"<w:moveFrom>{_r('régi')}</w:moveFrom><w:moveTo>{_r('új')}</w:moveTo>"), "új"),
+        (_p(f"<w:ins>{_r('beszúrt')}</w:ins><w:del><w:r><w:delText>x</w:delText></w:r></w:del>"),
+         "beszúrt"),
+    ],
+)
+def test_docx_text_is_complete_and_read_once(body: str, expected: str) -> None:
+    [page] = parse_document("a.docx", _docx_with_body(body)).pages
+
+    assert page.text == expected
+
+
+def test_nested_paragraphs_do_not_multiply_the_text() -> None:
+    nested = "<w:p>" * 100 + _r("x" * 100_000) + "</w:p>" * 100
+    body = f"<w:tbl><w:tr><w:tc>{nested}</w:tc></w:tr></w:tbl>"
+
+    [page] = parse_document("a.docx", _docx_with_body(body)).pages
+    assert len(page.text) == 100_000
 
 
 def test_parser_process_gets_no_credentials(monkeypatch) -> None:

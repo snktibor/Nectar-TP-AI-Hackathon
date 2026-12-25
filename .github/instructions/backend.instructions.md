@@ -40,10 +40,10 @@ These JSON rulesets MUST be used as the single source of truth for classificatio
 - Every finding MUST include a severity level and confidence score.
 
 ### Security & Reliability Rules
-- **CORS:** Explicit origin allowlist from settings; wildcard origins disallowed.
+- **CORS:** Explicit origin allowlist from settings; wildcard origins are refused at startup.
 - **Error responses:** 500 errors must never expose internal exception class names or stack traces in API responses.
 - **Rate limiting:** Protect upload (5/minute), ingest (3/minute), audit-start (2/minute), and retrieval (60/minute) endpoints via slowapi. The 429 response uses the standard envelope (`RATE_LIMITED`) and `Retry-After`.
-- **Session TTL:** Session files live in memory and their vectors in ChromaDB for 24 hours after the last upload. `services/store_cleanup.py` then wipes the deleted text and vectors from the ChromaDB files, because Chroma only unlinks them. `services/retention.py` purges both, and the audit reports held in memory, at startup and every 15 minutes; `DELETE /documents/{session_id}` removes them at once, after any running ingest of that session. Files share a memory budget (`NECTAR_MAX_SESSION_STORE_BYTES`); uploads that do not fit are refused with 507 and never push out another session. Report files in `NECTAR_AUDIT_REPORT_DIR` are not purged.
+- **Session TTL:** Session files live in memory and their vectors in ChromaDB for 24 hours after the last upload. `services/store_cleanup.py` then wipes the deleted text, its full-text index entries and the vectors from the ChromaDB files, because Chroma only unlinks them. The legal corpus has a store of its own (`legal/` in the ChromaDB folder), because wiping rewrites the whole store. `services/retention.py` purges both, and the audit reports held in memory, at startup and every 15 minutes; `DELETE /documents/{session_id}` removes them at once, after any running ingest of that session. Files share a memory budget (`NECTAR_MAX_SESSION_STORE_BYTES`); uploads that do not fit are refused with 507 and never push out another session. Report files in `NECTAR_AUDIT_REPORT_DIR` are not purged.
 - **Upload validation:** `services/upload_validation.py` sanitizes names and checks the real content (PDF signature, DOCX structure, decompression limits). Defaults: 50 MB per file, 10 files, 250 MB per request, enforced on streamed bodies too. A rejected batch stores nothing, and a file that cannot be read leaves its earlier version in place.
 - **Isolated parsing:** `services/isolated_parser.py` extracts text in a child process without credentials, killed when the files of one request have used `NECTAR_PARSE_TIMEOUT_S` (120 s) together. A request is also limited to 2,000,000 characters of text, because indexing cannot be interrupted. Never parse an upload inside the server process.
 - **Security headers:** `core/http_security.py` sets `nosniff`, `DENY` framing, `no-referrer`, and `no-store` on every response (legal-source files are public and may be cached). Validation errors never echo the rejected input.
@@ -71,7 +71,7 @@ Source references are non-negotiable — unsourced findings are invalid.
 - No document content in logs.
 - Validate file type, size, and count on upload.
 - Sanitized error responses only.
-- CORS must use an explicit origin allowlist; wildcard origins are not acceptable outside local development.
+- CORS must use an explicit origin allowlist; wildcard origins are refused at startup.
 - No credentials or tokens in code or logs.
 - Explicit retention policy for uploaded documents.
 

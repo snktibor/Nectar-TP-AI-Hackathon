@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 import pytest
+from pydantic import ValidationError
 
 from app.core.logging import configure_logging, crash_report
 from app.core.settings import Settings, get_settings
@@ -134,3 +135,11 @@ def test_cors_origins_accept_a_plain_and_a_json_list(monkeypatch, value: str) ->
     monkeypatch.setenv("NECTAR_CORS_ALLOWED_ORIGINS", value)
 
     assert Settings().cors_allowed_origins == ("https://a.hu", "https://b.hu")
+
+
+@pytest.mark.parametrize("value", ["*", "https://a.hu,*", '["*"]'])
+def test_cors_wildcard_is_refused(monkeypatch, value: str) -> None:
+    monkeypatch.setenv("NECTAR_CORS_ALLOWED_ORIGINS", value)
+
+    with pytest.raises(ValidationError):
+        Settings()

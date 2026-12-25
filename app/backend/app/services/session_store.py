@@ -100,6 +100,11 @@ class SessionStore:
         session = self._sessions.pop(session_id, None)
         return len(session.records) if session else 0
 
+    def live_session_ids(self) -> frozenset[UUID]:
+        return frozenset(
+            sid for sid, session in self._sessions.items() if not self._is_expired(session)
+        )
+
     def purge_expired(self) -> int:
         """Drop every session past its lifetime and return how many were dropped."""
         expired = [sid for sid, session in self._sessions.items() if self._is_expired(session)]

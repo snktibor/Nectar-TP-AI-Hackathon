@@ -388,7 +388,9 @@ def _owner_for_source_type(source_type: SeveritySourceType) -> str:
 
 
 # A full stop that ends a sentence, unlike the ones in "45/2025. (XII. 23.) NGM" or "Tao. tv.".
-_SENTENCE_END = re.compile(r"(?<!\d)\.(?=\s+[A-ZÁÉÍÓÖŐÚÜŰ]|$)")
+_SENTENCE_END = re.compile(
+    r"(?<!\d)(?<!\bKft)(?<!\bBt)(?<!\bZrt)(?<!\bNyrt)\.(?=\s+[A-ZÁÉÍÓÖŐÚÜŰ]|$)"
+)
 
 
 def _title_from_text(text: str) -> str:

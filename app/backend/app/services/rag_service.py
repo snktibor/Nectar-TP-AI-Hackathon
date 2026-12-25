@@ -2,7 +2,7 @@
 
 ChromaDB collections:
 - ``legal_knowledge``: static index of rulesets/ PDFs (laws, OECD guidelines).
-  Built once with ``scripts/index_rulesets.py``.
+  Built once with ``scripts/index_rulesets.py``, in a store of its own.
 - ``doc_{document_id}``: one collection per uploaded document, written by
   ``vector_store.store_chunks``. Each per-document agent queries exactly one
   of these; the cross-document consistency agent fans out across all
@@ -25,7 +25,9 @@ from uuid import UUID
 
 import numpy as np
 from chromadb import ClientAPI, Collection
+from chromadb.errors import NotFoundError
 
+from app.core.settings import get_settings
 from app.models.schemas import DocumentType, EvidenceChunk
 from app.services.chroma_client import (
     CachingEmbeddingFunction,
@@ -266,6 +268,10 @@ class RagService:
         return create_persistent_chroma_client()
 
     @cached_property
+    def _legal_client(self) -> ClientAPI:
+        return create_persistent_chroma_client(get_settings().legal_chroma_path)
+
+    @cached_property
     def _embed(self) -> CachingEmbeddingFunction:
         return get_embedding_function()
 
@@ -290,7 +296,7 @@ class RagService:
     ) -> list[RagChunk]:
         """Retrieve the most relevant chunks from the static legal knowledge base."""
         try:
-            collection = self._client.get_collection(
+            collection = self._legal_client.get_collection(
                 LEGAL_COLLECTION,
                 embedding_function=self._embed,  # type: ignore[arg-type]
             )
@@ -304,6 +310,9 @@ class RagService:
                 agent_scope=agent_scope,
                 source_ids=source_ids or set(),
             )[:n_results]
+        except NotFoundError:
+            logger.warning("legal index is missing, run: python -m scripts.index_rulesets")
+            return []
         except Exception as exc:
             logger.warning("legal rag query skipped: error=%s", type(exc).__name__)
             return []

@@ -199,6 +199,13 @@ class Settings(BaseSettings):
             return tuple(parts)
         raise TypeError("cors_allowed_origins must be a tuple, list, or comma-separated string")
 
+    @field_validator("cors_allowed_origins")
+    @classmethod
+    def _refuse_cors_wildcard(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if "*" in value:
+            raise ValueError("list the allowed origins, a wildcard is not accepted")
+        return value
+
     @field_validator("cors_allow_origin_regex", mode="before")
     @classmethod
     def _normalize_cors_allow_origin_regex(cls, value: str | None) -> str | None:
@@ -236,6 +243,13 @@ class Settings(BaseSettings):
 
     # ---- Paths -------------------------------------------------------------
     chroma_path: Path = Field(default=BACKEND_ROOT / "data" / "chromadb")
+
+    @property
+    def legal_chroma_path(self) -> Path:
+        """Store of the legal corpus. Erasing uploaded documents rewrites their whole
+        store, so the large static corpus stays out of it."""
+        return self.chroma_path / "legal"
+
     chroma_anonymized_telemetry: bool = Field(
         default=False,
         validation_alias=AliasChoices(

@@ -13,7 +13,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -223,11 +223,11 @@ def delete_session_documents(session_id: UUID) -> int:
     )
 
 
-def delete_expired_documents(max_age: timedelta) -> int:
+def delete_expired_documents(max_age: timedelta, live_sessions: Set[UUID] = frozenset()) -> int:
     """Delete the documents of every session without an upload for ``max_age``.
 
-    Collections without a creation time (the legal corpus, and documents indexed
-    before retention existed) are left alone.
+    ``live_sessions`` are kept, because a file may be uploaded without being indexed.
+    Collections without a creation time (indexed before retention existed) are left alone.
     """
     client = create_persistent_chroma_client()
     dated = [
@@ -236,7 +236,7 @@ def delete_expired_documents(max_age: timedelta) -> int:
         if collection.metadata
         and isinstance(created_at := collection.metadata.get("created_at"), (int, float))
     ]
-    last_upload: dict[str, float] = {}
+    last_upload = {str(session_id): time.time() for session_id in live_sessions}
     for _, session_id, created_at in dated:
         last_upload[session_id] = max(created_at, last_upload.get(session_id, 0.0))
 

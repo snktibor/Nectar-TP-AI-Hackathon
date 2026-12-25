@@ -20,6 +20,16 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 If your terminal is already in `app/backend`, do not run `cd app/backend` again.
 
+## Legal knowledge base (once, and after changes in `rulesets/`)
+
+```bash
+cd app/backend
+source .venv/Scripts/activate
+python -m scripts.index_rulesets
+```
+
+Without it the app works, but audits get no legal context.
+
 ---
 
 ## Audit mode

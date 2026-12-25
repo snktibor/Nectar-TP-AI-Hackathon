@@ -8,7 +8,10 @@ import pytest
 from pydantic import ValidationError
 from pypdf import PdfReader
 
+from app.core.settings import get_settings
 from app.models.schemas import EvidenceChunk
+from app.services import rag_service
+from app.services.chroma_client import create_persistent_chroma_client
 from app.services.legal_source_catalog import (
     load_legal_source_catalog,
     source_section_for_page,
@@ -16,6 +19,7 @@ from app.services.legal_source_catalog import (
     validate_source_files,
 )
 from app.services.rag_service import RagService
+from tests.test_store_cleanup import _ConstantEmbedding
 
 
 def test_catalog_loads_index_enabled_sources_and_hashes_match() -> None:
@@ -116,6 +120,22 @@ def test_source_metadata_round_trips_through_rag_parser() -> None:
     assert evidence.source_id == "OECD_TPG_2022"
 
 
+def test_the_legal_corpus_has_a_store_of_its_own(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(get_settings(), "chroma_path", tmp_path)
+    monkeypatch.setattr(rag_service, "get_embedding_function", _ConstantEmbedding)
+    service = RagService()
+    assert service.query_legal_knowledge("szokásos piaci ár") == []
+
+    client = create_persistent_chroma_client(tmp_path / "legal")
+    client.create_collection(
+        rag_service.LEGAL_COLLECTION, embedding_function=_ConstantEmbedding()
+    ).add(ids=["1"], documents=["A szokásos piaci ár"], metadatas=[{"source": "tao.pdf"}])
+
+    assert [c.text for c in service.query_legal_knowledge("szokásos piaci ár")] == [
+        "A szokásos piaci ár"
+    ]
+
+
 def test_page_hints_point_at_the_section_in_the_pdf() -> None:
     headings = {
         "HU_Act_LXXXI_1996.18": "18. §",
@@ -152,3 +172,25 @@ def test_page_hints_point_at_the_section_in_the_pdf() -> None:
             assert source_section_for_page(source, section.page_hint + 1) is not None
 
     assert checked == dict.fromkeys(headings, True)
+
+
+@pytest.mark.parametrize(
+    ("source_id", "page", "section_id"),
+    [
+        ("HU_TAO_ACT_1996_LXXXI", 74, "HU_Act_LXXXI_1996.18"),
+        ("HU_TAO_ACT_1996_LXXXI", 100, None),
+        ("HU_MAGYAR_KOZLONY_2025_157", 143, "HU_MAGYAR_KOZLONY_2025_157.tp_scope"),
+        ("HU_MAGYAR_KOZLONY_2025_157", 161, None),
+        ("OECD_TPG_2022", 174, "OECD_TPG_2022.Ch_III"),
+        ("OECD_TPG_2022", 175, None),
+        ("OECD_TPG_2022", 500, None),
+    ],
+)
+def test_pages_outside_the_listed_sections_have_none(
+    source_id: str, page: int, section_id: str | None
+) -> None:
+    sources = {source.source_id: source for source in load_legal_source_catalog().sources}
+
+    section = source_section_for_page(sources[source_id], page)
+
+    assert (section and section.section_id) == section_id

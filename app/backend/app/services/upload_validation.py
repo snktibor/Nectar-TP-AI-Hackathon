@@ -16,7 +16,7 @@ _MAX_DOCX_XML_BYTES = 50 * 1024 * 1024  # Everything but images is parsed into m
 _MAX_DOCX_ENTRIES = 5_000
 _MAX_ZIP_DIRECTORY_BYTES = 2 * 1024 * 1024
 _DOCX_MEDIA_FOLDER = "word/media/"
-_DOCX_MAIN_PART = "word/document.xml"
+DOCX_MAIN_PART = re.compile(r"word/document\d*\.xml")
 # Characters that could break out of log lines, headers, prompts or paths.
 _UNSAFE_CHARACTERS = re.compile(r'[<>:"|?*]')
 
@@ -91,7 +91,7 @@ def _is_safe_docx(payload: bytes) -> bool:
         and sum(entry.file_size for entry in entries) <= _MAX_DOCX_UNCOMPRESSED_BYTES
         and sum(e.file_size for e in entries if not e.filename.startswith(_DOCX_MEDIA_FOLDER))
         <= _MAX_DOCX_XML_BYTES
-        and any(entry.filename == _DOCX_MAIN_PART for entry in entries)
+        and any(DOCX_MAIN_PART.fullmatch(entry.filename) for entry in entries)
     )
 
 

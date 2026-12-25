@@ -7,13 +7,14 @@ Run once (and re-run whenever rulesets are updated):
     python -m scripts.index_rulesets
 
 Outputs a persistent ChromaDB collection named ``legal_knowledge`` in the
-configured store (``NECTAR_CHROMA_PATH``, default data/chromadb/). The collection
-is fully replaced on each run.
+``legal`` folder of the configured store (``NECTAR_CHROMA_PATH``, default
+data/chromadb/). The collection is fully replaced on each run.
 """
 
 from __future__ import annotations
 
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 from chromadb.errors import NotFoundError
@@ -33,6 +34,7 @@ from app.services.legal_source_catalog import (
     validate_source_files,
 )
 from app.services.rag_service import LEGAL_COLLECTION
+from app.services.store_cleanup import erase_deleted_data
 
 
 def _extract_pages(pdf_path: Path) -> list[tuple[int, str]]:
@@ -62,13 +64,16 @@ def main() -> None:
         print("No index-enabled legal sources found in official_sources.json. Aborting.")
         sys.exit(1)
 
-    client = create_persistent_chroma_client()
+    # Earlier versions kept the legal corpus in the store of the uploaded documents.
+    with suppress(NotFoundError):
+        create_persistent_chroma_client().delete_collection(LEGAL_COLLECTION)
+        erase_deleted_data(get_settings().chroma_path)
 
-    try:
+    legal_path = get_settings().legal_chroma_path
+    client = create_persistent_chroma_client(legal_path)
+    with suppress(NotFoundError):
         client.delete_collection(LEGAL_COLLECTION)
         print(f"Dropped existing '{LEGAL_COLLECTION}' collection.")
-    except NotFoundError:
-        print(f"No earlier '{LEGAL_COLLECTION}' collection.")
     collection = client.create_collection(
         LEGAL_COLLECTION,
         embedding_function=get_embedding_function(),
@@ -166,7 +171,7 @@ def main() -> None:
             documents=documents[i:i + batch_size],
             metadatas=metadatas[i:i + batch_size],
         )
-    print(f"Done. Legal knowledge base ready at: {get_settings().chroma_path}")
+    print(f"Done. Legal knowledge base ready at: {legal_path}")
 
 
 if __name__ == "__main__":
