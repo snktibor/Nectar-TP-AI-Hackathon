@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,10 +28,18 @@ if str(_BACKEND_ROOT) not in sys.path:
 # instantiates the real SDK in tests.
 os.environ.setdefault("NECTAR_ANTHROPIC_API_KEY", "test-key-not-used")
 os.environ.setdefault("NECTAR_USE_REAL_AGENTS", "true")
+# Keep test runs out of the developer's logs/ folder and vector store: the log
+# file is truncated whenever logging is configured.
+_TEST_OUTPUT = Path(tempfile.mkdtemp(prefix="nectar-tests-"))
+os.environ["NECTAR_LOG_FILE_PATH"] = str(_TEST_OUTPUT / "logs.txt")
+os.environ["NECTAR_AUDIT_REPORT_DIR"] = str(_TEST_OUTPUT / "audit_reports")
+os.environ["NECTAR_CHROMA_PATH"] = str(_TEST_OUTPUT / "chromadb")
+# Pacing protects a real API quota. Scripted turns need no waiting, and the
+# throttle has its own test with a short interval.
+os.environ.setdefault("NECTAR_MIN_CALL_INTERVAL_S", "0")
 
-from app.core.settings import Settings, get_settings  # noqa: E402
-from app.models.schemas import DocumentType, EvidenceChunk  # noqa: E402
-
+from app.core.settings import Settings, get_settings
+from app.models.schemas import DocumentType, EvidenceChunk
 
 # ---------------------------------------------------------------------------
 # Settings.

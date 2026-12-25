@@ -8,26 +8,28 @@ retrieval against:
 - all documents in a session (cross-document consistency agent),
 - the static legal knowledge base (OECD guidelines, NAV regulations).
 
-The agent implementation lives outside this module — these endpoints are the
-stable RAG surface it consumes.
+Retrieval is CPU-bound and synchronous. The routes are therefore plain functions,
+which FastAPI runs in its thread pool, so a query never blocks the event loop.
 """
 
 from __future__ import annotations
 
-import logging
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.rate_limiter import limiter
 from app.models.schemas import ApiResponse
 from app.services.rag_service import RagChunk, rag_service
 
-logger = logging.getLogger(__name__)
-
 router = APIRouter(prefix="/rag", tags=["rag"])
-_QUERY_DESCRIPTION = "Natural-language query."
+
+_QUERY_RATE_LIMIT = "60/minute"
+_MAX_SOURCE_FILTERS = 20
+
+QueryText = Annotated[str, Query(max_length=500, description="Natural-language query.")]
 
 
 # ---------------------------------------------------------------------------
@@ -38,7 +40,7 @@ _QUERY_DESCRIPTION = "Natural-language query."
 class RagChunkOut(BaseModel):
     """Single retrieved chunk in the API envelope."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
 
     text: str
     source: str
@@ -93,26 +95,15 @@ class SessionDocumentsResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _to_out(chunks: list[RagChunk]) -> list[RagChunkOut]:
-    return [
-        RagChunkOut(
-            text=c.text,
-            source=c.source,
-            page=c.page,
-            chunk_index=c.chunk_index,
-            score=c.score,
-            char_start=c.char_start,
-            char_end=c.char_end,
-            source_kind=c.source_kind,
-            source_id=c.source_id,
-            source_title=c.source_title,
-            source_url=c.source_url,
-            source_version=c.source_version,
-            section_id=c.section_id,
-            citation_label=c.citation_label,
-        )
-        for c in chunks
-    ]
+def _query_response(query: str, chunks: list[RagChunk]) -> ApiResponse[RagQueryResponse]:
+    return ApiResponse[RagQueryResponse](
+        success=True,
+        data=RagQueryResponse(
+            query=query,
+            n_results=len(chunks),
+            chunks=[RagChunkOut.model_validate(chunk) for chunk in chunks],
+        ),
+    )
 
 
 def _validate_query(q: str) -> str:
@@ -134,16 +125,24 @@ def _validate_query(q: str) -> str:
     "/legal/query",
     summary="Query the static legal knowledge RAG (OECD, NAV).",
 )
-async def query_legal(
-    q: Annotated[str, Query(description=_QUERY_DESCRIPTION)],
+@limiter.limit(_QUERY_RATE_LIMIT)
+def query_legal(
+    request: Request,
+    q: QueryText,
     n_results: Annotated[int, Query(ge=1, le=25)] = 5,
     agent_scope: Annotated[
         str | None,
-        Query(description="Optional agent/document scope used for source reranking."),
+        Query(
+            max_length=64,
+            description="Optional agent/document scope used for source reranking.",
+        ),
     ] = None,
     source_id: Annotated[
         list[str] | None,
-        Query(description="Optional canonical legal source id filter. Repeat to pass multiple ids."),
+        Query(
+            max_length=_MAX_SOURCE_FILTERS,
+            description="Optional canonical legal source id filter. Repeat to pass multiple ids.",
+        ),
     ] = None,
 ) -> ApiResponse[RagQueryResponse]:
     cleaned = _validate_query(q)
@@ -154,47 +153,50 @@ async def query_legal(
         agent_scope=agent_scope,
         source_ids=source_ids,
     )
-    payload = RagQueryResponse(query=cleaned, n_results=len(chunks), chunks=_to_out(chunks))
-    return ApiResponse[RagQueryResponse](success=True, data=payload)
+    return _query_response(cleaned, chunks)
 
 
 @router.get(
     "/documents/{document_id}/query",
     summary="Query a single document's RAG.",
 )
-async def query_document(
+@limiter.limit(_QUERY_RATE_LIMIT)
+def query_document(
+    request: Request,
     document_id: UUID,
-    q: Annotated[str, Query(description=_QUERY_DESCRIPTION)],
+    q: QueryText,
     n_results: Annotated[int, Query(ge=1, le=25)] = 5,
 ) -> ApiResponse[RagQueryResponse]:
     cleaned = _validate_query(q)
     chunks = rag_service.query_document(document_id, cleaned, n_results=n_results)
-    payload = RagQueryResponse(query=cleaned, n_results=len(chunks), chunks=_to_out(chunks))
-    return ApiResponse[RagQueryResponse](success=True, data=payload)
+    return _query_response(cleaned, chunks)
 
 
 @router.get(
     "/sessions/{session_id}/query",
     summary="Fan-out query across every document RAG in a session.",
 )
-async def query_session(
+@limiter.limit(_QUERY_RATE_LIMIT)
+def query_session(
+    request: Request,
     session_id: UUID,
-    q: Annotated[str, Query(description=_QUERY_DESCRIPTION)],
+    q: QueryText,
     n_results_per_doc: Annotated[int, Query(ge=1, le=10)] = 3,
 ) -> ApiResponse[RagQueryResponse]:
     cleaned = _validate_query(q)
     chunks = rag_service.query_session_documents(
         session_id, cleaned, n_results_per_doc=n_results_per_doc
     )
-    payload = RagQueryResponse(query=cleaned, n_results=len(chunks), chunks=_to_out(chunks))
-    return ApiResponse[RagQueryResponse](success=True, data=payload)
+    return _query_response(cleaned, chunks)
 
 
 @router.get(
     "/sessions/{session_id}/documents",
     summary="List every per-document RAG registered for a session.",
 )
-async def list_session_documents(
+@limiter.limit(_QUERY_RATE_LIMIT)
+def list_session_documents(
+    request: Request,
     session_id: UUID,
 ) -> ApiResponse[SessionDocumentsResponse]:
     rows: list[dict[str, Any]] = rag_service.list_session_documents(session_id)

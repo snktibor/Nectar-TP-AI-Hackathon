@@ -14,9 +14,8 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
-_BACKEND_ROOT = Path(__file__).resolve().parents[2]
-_OUTPUT_ROOT = _BACKEND_ROOT.parent.parent / "logs"
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+_OUTPUT_ROOT = BACKEND_ROOT.parent.parent / "logs"
 
 
 class Settings(BaseSettings):
@@ -72,10 +71,6 @@ class Settings(BaseSettings):
             "TPM rate limit, which matters when 6 agents run sequentially. "
             "Override with NECTAR_MODEL_DOC_AGENT=claude-sonnet-4-6 for higher quality."
         ),
-    )
-    model_aggregator: str = Field(
-        default="claude-sonnet-4-6",
-        description="Claude model reserved for the future risk aggregator.",
     )
 
     # ---- Runtime budgets --------------------------------------------------
@@ -151,14 +146,13 @@ class Settings(BaseSettings):
             "and token-free via the mock pipeline."
         ),
     )
-    mock_report_enabled: bool = Field(
-        default=False,
-        validation_alias=AliasChoices(
-            "NECTAR_MOCK_REPORT_ENABLED", "MOCK_REPORT_ENABLED"
-        ),
+    mock_audit_seconds: float = Field(
+        default=18.0,
+        ge=0.0,
+        le=120.0,
         description=(
-            "When True, the report download endpoint serves the prebuilt "
-            "datasets/mock_document.pdf with a freshly timestamped filename."
+            "How long the mock pipeline pretends to work, so the UI can show "
+            "staggered agent progress. Set to 0 for an immediate result."
         ),
     )
 
@@ -205,8 +199,28 @@ class Settings(BaseSettings):
             return normalized or None
         raise TypeError("cors_allow_origin_regex must be a string or None")
 
-    # ---- Paths (read-only references; RAG layer is owned elsewhere) -------
-    chroma_path: Path = Field(default=_BACKEND_ROOT / "data" / "chromadb")
+    max_upload_bytes: int = Field(
+        default=50 * 1024 * 1024, ge=1, description="Size limit of one uploaded file."
+    )
+    max_ingest_files: int = Field(
+        default=10, ge=1, le=100, description="File count limit of one ingest request."
+    )
+    max_request_bytes: int = Field(
+        default=250 * 1024 * 1024,
+        ge=1,
+        description="Size limit of one upload or ingest request, all files together.",
+    )
+    max_session_store_bytes: int = Field(
+        default=1024 * 1024 * 1024,
+        ge=1,
+        description=(
+            "Memory budget for the original files of all sessions. The oldest "
+            "sessions are dropped when a new upload would exceed it."
+        ),
+    )
+
+    # ---- Paths -------------------------------------------------------------
+    chroma_path: Path = Field(default=BACKEND_ROOT / "data" / "chromadb")
     chroma_anonymized_telemetry: bool = Field(
         default=False,
         validation_alias=AliasChoices(

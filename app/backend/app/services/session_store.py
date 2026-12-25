@@ -1,0 +1,102 @@
+"""In-memory store for the uploaded files of each audit session.
+
+The shape stays close to what an object-store or database backed version would
+expose, so the routing layer does not need to change. Sessions expire after a
+fixed time and the total size is capped, because the data is confidential and
+the process memory is finite.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from app.models.schemas import DocumentRecord
+
+SESSION_TTL = timedelta(hours=24)
+
+
+class SessionStorageFullError(RuntimeError):
+    """The file does not fit into the memory budget."""
+
+
+@dataclass
+class _Session:
+    created_at: datetime
+    records: dict[str, DocumentRecord] = field(default_factory=dict)
+    payloads: dict[str, bytes] = field(default_factory=dict)
+
+    @property
+    def size_bytes(self) -> int:
+        return sum(len(payload) for payload in self.payloads.values())
+
+
+class SessionStore:
+    """Files and records per session, keyed by filename."""
+
+    def __init__(self, *, max_total_bytes: int, ttl: timedelta = SESSION_TTL) -> None:
+        self._sessions: dict[UUID, _Session] = {}
+        self._max_total_bytes = max_total_bytes
+        self._ttl = ttl
+
+    def add_payload(self, session_id: UUID, filename: str, payload: bytes) -> None:
+        """Keep the original bytes, evicting the oldest other sessions if needed."""
+        session = self._live_session(session_id)
+        already_held = 0 if session is None else (
+            session.size_bytes - len(session.payloads.get(filename, b""))
+        )
+        if already_held + len(payload) > self._max_total_bytes:
+            raise SessionStorageFullError("Session storage limit exceeded.")
+        if session is None:
+            session = _Session(created_at=datetime.now(UTC))
+            self._sessions[session_id] = session
+
+        session.payloads[filename] = payload
+        while self._total_bytes() > self._max_total_bytes:
+            oldest = min(
+                (sid for sid in self._sessions if sid != session_id),
+                key=lambda sid: self._sessions[sid].created_at,
+            )
+            del self._sessions[oldest]
+
+    def add_record(self, record: DocumentRecord) -> None:
+        """Register a document. A re-upload under the same name replaces the old one."""
+        session = self._live_session(record.session_id)
+        if session is not None:
+            session.records[record.filename] = record
+
+    def payload(self, session_id: UUID, filename: str) -> bytes | None:
+        session = self._live_session(session_id)
+        return session.payloads.get(filename) if session else None
+
+    def records(self, session_id: UUID) -> list[DocumentRecord]:
+        session = self._live_session(session_id)
+        if session is None:
+            return []
+        return sorted(session.records.values(), key=lambda record: record.uploaded_at)
+
+    def delete(self, session_id: UUID) -> int:
+        """Forget a session and return how many documents it held."""
+        session = self._sessions.pop(session_id, None)
+        return len(session.records) if session else 0
+
+    def purge_expired(self) -> int:
+        """Drop every session past its lifetime and return how many were dropped."""
+        expired = [sid for sid, session in self._sessions.items() if self._is_expired(session)]
+        for session_id in expired:
+            del self._sessions[session_id]
+        return len(expired)
+
+    def _live_session(self, session_id: UUID) -> _Session | None:
+        session = self._sessions.get(session_id)
+        if session is not None and self._is_expired(session):
+            del self._sessions[session_id]
+            return None
+        return session
+
+    def _is_expired(self, session: _Session) -> bool:
+        return datetime.now(UTC) - session.created_at > self._ttl
+
+    def _total_bytes(self) -> int:
+        return sum(session.size_bytes for session in self._sessions.values())

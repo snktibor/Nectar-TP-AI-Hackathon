@@ -72,7 +72,10 @@ def test_settings_defaults_to_mock_agents_without_env(monkeypatch) -> None:
     assert s.chroma_anonymized_telemetry is False
 
 
-def test_settings_default_output_paths_use_logs_folder() -> None:
+def test_settings_default_output_paths_use_logs_folder(monkeypatch) -> None:
+    monkeypatch.delenv("NECTAR_LOG_FILE_PATH")
+    monkeypatch.delenv("NECTAR_AUDIT_REPORT_DIR")
+
     s = Settings(_env_file=None)  # type: ignore[call-arg]
 
     assert s.log_file_path is not None

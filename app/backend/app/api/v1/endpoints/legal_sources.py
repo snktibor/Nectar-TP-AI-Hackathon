@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException, Query, status
@@ -10,7 +9,12 @@ from fastapi.responses import Response
 
 from app.models.schemas import ApiResponse, LegalSource, LegalSourceCatalogResponse
 from app.services.file_response import build_file_response
-from app.services.legal_source_catalog import load_legal_source_catalog
+from app.services.legal_source_catalog import (
+    LegalSourceCatalog,
+    LegalSourceConfig,
+    load_legal_source_catalog,
+    to_public_source,
+)
 
 router = APIRouter(prefix="/legal-sources", tags=["legal-sources"])
 
@@ -38,59 +42,38 @@ async def list_legal_sources(
 )
 async def get_legal_source(source_id: str) -> ApiResponse[LegalSource]:
     catalog = load_legal_source_catalog()
-    source = catalog.get_source(source_id)
-    if source is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "LEGAL_SOURCE_NOT_FOUND", "message": "Legal source not found."},
-        )
-
-    public_catalog = catalog.to_response(include_disabled=True)
-    public_source = next(
-        item for item in public_catalog.sources if item.source_id == source.source_id
+    return ApiResponse[LegalSource](
+        success=True, data=to_public_source(_source_or_404(catalog, source_id))
     )
-    return ApiResponse[LegalSource](success=True, data=public_source)
 
 
 @router.get(
     "/{source_id}/file",
     summary="Stream a pinned official legal source PDF for in-browser viewing.",
 )
-async def download_legal_source_file(
+def download_legal_source_file(
     source_id: str,
     range_header: Annotated[str | None, Header(alias="Range")] = None,
 ) -> Response:
     catalog = load_legal_source_catalog()
+    source = _source_or_404(catalog, source_id)
+    file_path = catalog.resolve_local_path(source) if source.local_path else None
+    if file_path is None or not file_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "LEGAL_SOURCE_FILE_UNAVAILABLE",
+                "message": "Legal source file is unavailable.",
+            },
+        )
+    return build_file_response(file_path, file_path.name, "application/pdf", range_header)
+
+
+def _source_or_404(catalog: LegalSourceCatalog, source_id: str) -> LegalSourceConfig:
     source = catalog.get_source(source_id)
     if source is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "LEGAL_SOURCE_NOT_FOUND", "message": "Legal source not found."},
         )
-
-    if source.local_path is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "LEGAL_SOURCE_FILE_UNAVAILABLE", "message": "Legal source file is unavailable."},
-        )
-
-    try:
-        file_path = catalog.resolve_local_path(source)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": "LEGAL_SOURCE_CATALOG_INVALID", "message": "Legal source catalog path is invalid."},
-        ) from exc
-
-    if not file_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "LEGAL_SOURCE_FILE_UNAVAILABLE", "message": "Legal source file is unavailable."},
-        )
-
-    return build_file_response(
-        payload=file_path.read_bytes(),
-        filename=Path(source.local_path).name,
-        media_type="application/pdf",
-        range_header=range_header,
-    )
+    return source

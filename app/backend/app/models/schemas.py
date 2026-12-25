@@ -6,13 +6,12 @@ for every response shape produced by the API (success and error alike).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, Generic, Literal, Optional, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
-
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -76,7 +75,7 @@ class ResponseMeta(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     request_id: UUID = Field(default_factory=uuid4)
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     api_version: str = Field(default="v1")
 
 
@@ -137,28 +136,18 @@ class DocumentListResponse(BaseModel):
     total: int = Field(..., ge=0)
 
 
-# ---------------------------------------------------------------------------
-# Audits
-# ---------------------------------------------------------------------------
+class SessionDeleteResponse(BaseModel):
+    """Returned after a session and everything stored for it was removed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: UUID
+    deleted_documents: int = Field(..., ge=0)
 
 
 # ---------------------------------------------------------------------------
 # Document Ingest
 # ---------------------------------------------------------------------------
-
-
-class ChunkMetadata(BaseModel):
-    """Metadata attached to every vector chunk for traceability."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    chunk_id: UUID = Field(default_factory=uuid4)
-    file_name: str
-    doc_type: str
-    chapter_or_page: str
-    chunk_index: int = Field(..., ge=0)
-    char_start: int = Field(..., ge=0)
-    char_end: int = Field(..., ge=0)
 
 
 class IngestedDocument(BaseModel):
@@ -301,8 +290,7 @@ class AuditStatusResponse(BaseModel):
         default=None,
         description=(
             "Per-agent progress map keyed by agent_id (e.g. 'master_file_agent'). "
-            "Values are Literal['pending','running','ok','timeout','error']. "
-            "Optional so the legacy mock pipeline can leave it null."
+            "Values are Literal['pending','running','ok','timeout','error']."
         ),
     )
 
@@ -470,7 +458,7 @@ class ErrorLocation(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     filename: str = Field(..., description="Name of the file containing the issue.")
-    line_numbers: Optional[list[int]] = Field(
+    line_numbers: list[int] | None = Field(
         default=None,
         description="Line numbers where the issue occurs; null if it spans the whole document.",
     )
@@ -522,7 +510,9 @@ class MissingElement(BaseModel):
 
     element_id: UUID = Field(default_factory=uuid4)
     description: str = Field(..., description="Human-readable explanation of what is missing.")
-    expected_in: str = Field(..., description="Document where the element should appear (e.g. 'local_file.pdf').")
+    expected_in: str = Field(
+        ..., description="Document where the element should appear (e.g. 'local_file.pdf')."
+    )
     required_by: str = Field(..., description="Regulation or guideline reference.")
     severity: RiskSeverity
     attribution: FindingAttribution | None = None

@@ -6,11 +6,13 @@ GET  /results/{id} -> final structured report (only available once COMPLETED).
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
 
+from app.api.v1.audit_lookup import get_report_or_409, get_task_or_404
+from app.core.rate_limiter import limiter
 from app.models.schemas import (
     ApiResponse,
     AuditReport,
@@ -19,7 +21,6 @@ from app.models.schemas import (
     AuditStatus,
     AuditStatusResponse,
 )
-from app.core.rate_limiter import limiter
 from app.services.agent_orchestrator import AuditConfigurationError, get_audit_service
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ async def start_audit(
             audit_task_id=task_id,
             session_id=payload.session_id,
             status=AuditStatus.PENDING,
-            accepted_at=datetime.now(timezone.utc),
+            accepted_at=datetime.now(UTC),
         ),
     )
 
@@ -73,24 +74,7 @@ async def start_audit(
     summary="Poll the current status and progress of an audit task.",
 )
 async def get_audit_status(audit_task_id: UUID) -> ApiResponse[AuditStatusResponse]:
-    audit_service = get_audit_service()
-    state = await audit_service.get_task(audit_task_id)
-    if state is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": "AUDIT_TASK_NOT_FOUND",
-                "message": f"No audit task with id={audit_task_id}.",
-            },
-        )
-
-    # `agent_progress` exists only on the real orchestrator state; the legacy
-    # mock state does not carry it. Read defensively to keep both paths working.
-    raw_progress = getattr(state, "agent_progress", None)
-    agent_progress: dict[str, str] | None = (
-        dict(raw_progress) if isinstance(raw_progress, dict) and raw_progress else None
-    )
-
+    state = await get_task_or_404(audit_task_id)
     return ApiResponse[AuditStatusResponse](
         success=True,
         data=AuditStatusResponse(
@@ -102,7 +86,7 @@ async def get_audit_status(audit_task_id: UUID) -> ApiResponse[AuditStatusRespon
             started_at=state.started_at,
             updated_at=state.updated_at,
             error=state.error,
-            agent_progress=agent_progress,
+            agent_progress=dict(state.agent_progress),
         ),
     )
 
@@ -112,38 +96,4 @@ async def get_audit_status(audit_task_id: UUID) -> ApiResponse[AuditStatusRespon
     summary="Fetch the final structured audit report.",
 )
 async def get_audit_results(audit_task_id: UUID) -> ApiResponse[AuditReport]:
-    audit_service = get_audit_service()
-    state = await audit_service.get_task(audit_task_id)
-    if state is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": "AUDIT_TASK_NOT_FOUND",
-                "message": f"No audit task with id={audit_task_id}.",
-            },
-        )
-
-    if state.status == AuditStatus.FAILED:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "AUDIT_TASK_FAILED",
-                "message": "Audit task failed; no report available.",
-                "details": state.error.model_dump() if state.error else None,
-            },
-        )
-
-    if state.status != AuditStatus.COMPLETED or state.report is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "AUDIT_NOT_READY",
-                "message": (
-                    f"Audit task is in state '{state.status.value}'. "
-                    "Poll /status until it reaches 'completed'."
-                ),
-                "details": {"current_status": state.status.value, "progress": state.progress},
-            },
-        )
-
-    return ApiResponse[AuditReport](success=True, data=state.report)
+    return ApiResponse[AuditReport](success=True, data=await get_report_or_409(audit_task_id))

@@ -1,0 +1,88 @@
+"""Validation of untrusted uploads: file name, declared type and real content."""
+
+from __future__ import annotations
+
+import io
+import re
+import unicodedata
+import zipfile
+
+ACCEPTED_EXTENSIONS = (".pdf", ".docx")
+
+_MAX_FILENAME_LENGTH = 180
+_PDF_HEADER_WINDOW = 1024
+_MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+_MAX_DOCX_ENTRIES = 5_000
+_DOCX_MAIN_PART = "word/document.xml"
+# Characters that could break out of log lines, headers, prompts or paths.
+_UNSAFE_CHARACTERS = re.compile(r'[<>:"|?*]')
+
+
+class InvalidUploadError(ValueError):
+    """The upload was rejected. Code and message are safe to show to clients."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def file_extension(filename: str) -> str:
+    """Return the lower-case extension including the dot, or an empty string."""
+    _, dot, extension = filename.rpartition(".")
+    return f".{extension.lower()}" if dot else ""
+
+
+def sanitize_filename(raw_name: str | None) -> str:
+    """Reduce a client-supplied name to a safe, printable basename.
+
+    Letters of every alphabet are kept, because the name is shown in findings
+    and used as the citation key.
+    """
+    basename = unicodedata.normalize("NFC", raw_name or "").replace("\\", "/").rpartition("/")[2]
+    printable = "".join(char for char in basename if unicodedata.category(char)[0] != "C")
+    cleaned = " ".join(_UNSAFE_CHARACTERS.sub("_", printable).split())
+
+    extension = file_extension(cleaned)
+    if extension not in ACCEPTED_EXTENSIONS:
+        raise InvalidUploadError(
+            "UNSUPPORTED_FILE_TYPE",
+            f"Unsupported file type. Accepted: {', '.join(ACCEPTED_EXTENSIONS)}.",
+        )
+    stem = cleaned[: -len(extension)].strip(" .")
+    if not stem:
+        raise InvalidUploadError("INVALID_FILE", "Uploaded file has no usable filename.")
+    return f"{stem[: _MAX_FILENAME_LENGTH - len(extension)]}{extension}"
+
+
+def validate_content(filename: str, payload: bytes) -> None:
+    """Check that the bytes really are what the extension claims."""
+    if not payload:
+        raise InvalidUploadError("EMPTY_FILE", f"File '{filename}' is empty.")
+    if file_extension(filename) == ".pdf":
+        is_valid = b"%PDF-" in payload[:_PDF_HEADER_WINDOW]
+    else:
+        is_valid = _is_safe_docx(payload)
+    if not is_valid:
+        raise InvalidUploadError(
+            "INVALID_FILE_CONTENT",
+            f"The content of '{filename}' does not match its file type.",
+        )
+
+
+def _is_safe_docx(payload: bytes) -> bool:
+    """Accept real DOCX archives only, and refuse decompression bombs.
+
+    ``zipfile`` never inflates an entry past its declared size, so summing the
+    declared sizes is a sound upper bound.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            entries = archive.infolist()
+    except (zipfile.BadZipFile, ValueError, NotImplementedError):
+        return False
+    return (
+        len(entries) <= _MAX_DOCX_ENTRIES
+        and sum(entry.file_size for entry in entries) <= _MAX_DOCX_UNCOMPRESSED_BYTES
+        and any(entry.filename == _DOCX_MAIN_PART for entry in entries)
+    )
