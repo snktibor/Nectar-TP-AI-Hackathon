@@ -8,14 +8,14 @@ from urllib.parse import quote
 from fastapi import HTTPException, status
 from fastapi.responses import Response
 
-_FILE_CACHE_CONTROL = "private, max-age=300"
-
 
 def build_file_response(
     payload: bytes | Path,
     filename: str,
     media_type: str,
     range_header: str | None,
+    *,
+    cache_control: str,
 ) -> Response:
     """Build a full or byte-range response for inline document viewing.
 
@@ -24,6 +24,7 @@ def build_file_response(
     """
     size = payload.stat().st_size if isinstance(payload, Path) else len(payload)
     headers = _file_response_headers(filename, size)
+    headers["Cache-Control"] = cache_control
     if range_header is None or size == 0:
         content = _read_slice(payload, 0, size)
         return Response(content=content, media_type=media_type, headers=headers)
@@ -91,7 +92,6 @@ def parse_byte_range(range_header: str, size_bytes: int) -> tuple[int, int] | No
 def _file_response_headers(filename: str, size_bytes: int) -> dict[str, str]:
     return {
         "Accept-Ranges": "bytes",
-        "Cache-Control": _FILE_CACHE_CONTROL,
         "Content-Disposition": _inline_disposition(filename),
         "Content-Length": str(size_bytes),
     }

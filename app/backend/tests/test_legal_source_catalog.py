@@ -6,10 +6,12 @@ import json
 
 import pytest
 from pydantic import ValidationError
+from pypdf import PdfReader
 
 from app.models.schemas import EvidenceChunk
 from app.services.legal_source_catalog import (
     load_legal_source_catalog,
+    source_section_for_page,
     source_to_chroma_metadata,
     validate_source_files,
 )
@@ -112,3 +114,41 @@ def test_source_metadata_round_trips_through_rag_parser() -> None:
         citation_label=chunk.citation_label,
     )
     assert evidence.source_id == "OECD_TPG_2022"
+
+
+def test_page_hints_point_at_the_section_in_the_pdf() -> None:
+    headings = {
+        "HU_Act_LXXXI_1996.18": "18. §",
+        "HU_Act_LXXXI_1996.19": "19. §",
+        "45_2025_NGM.section_1": "1. §",
+        "45_2025_NGM.section_4": "4. §",
+        "45_2025_NGM.section_6": "6. §",
+        "45_2025_NGM.section_8": "8. §",
+        "NAV_INFO_BOOKLET_41_TAO_2026.arm_length": "5.13. Kapcsolt",
+        "NAV_INFO_BOOKLET_41_TAO_2026.adjustment": "adóalap-korrekciót",
+        "NAV_INFO_BOOKLET_41_TAO_2026.tax_rate": "10. Az adó mértéke",
+        "HU_MAGYAR_KOZLONY_2025_157.ngm_45_header": "45/2025. (XII. 23.) NGM",
+        "HU_MAGYAR_KOZLONY_2025_157.tp_scope": "A rendelet hatálya",
+        "OECD_TPG_2010_HU.CH_I": "I. fejezet",
+        "OECD_TPG_2010_HU.CH_II": "II. fejezet",
+        "OECD_TPG_2010_HU.CH_V": "V. fejezet",
+        "OECD_TPG_2022.Ch_I": "Chapter I ",
+        "OECD_TPG_2022.Ch_II": "Chapter II ",
+        "OECD_TPG_2022.Ch_III": "Chapter III ",
+        "OECD_TPG_2022.Ch_V": "Chapter V ",
+        "OECD_TPG_2022.Ch_VI": "Chapter VI ",
+        "OECD_TPG_2022.Ch_VII": "Chapter VII ",
+    }
+    checked = {}
+    catalog = load_legal_source_catalog()
+    for source in catalog.sources:
+        sections = [section for section in source.sections if section.page_hint is not None]
+        if sections:
+            pages = PdfReader(catalog.resolve_local_path(source)).pages
+        for section in sections:
+            text = " ".join(pages[section.page_hint].extract_text().split(" "))
+            checked[section.section_id] = headings[section.section_id] in text
+
+            assert source_section_for_page(source, section.page_hint + 1) is not None
+
+    assert checked == dict.fromkeys(headings, True)

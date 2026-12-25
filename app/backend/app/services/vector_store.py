@@ -13,7 +13,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -25,6 +25,7 @@ from chromadb import ClientAPI, Collection
 from chromadb.errors import NotFoundError
 from rank_bm25 import BM25Okapi
 
+from app.core.settings import get_settings
 from app.services.chroma_client import create_persistent_chroma_client, get_embedding_function
 from app.services.chunker import TextChunk
 from app.services.knowledge_graph import (
@@ -33,6 +34,7 @@ from app.services.knowledge_graph import (
     knowledge_graph,
     serialize_knowledge_triples,
 )
+from app.services.store_cleanup import erase_deleted_data, mark_deleted_data
 from app.services.text_utils import strip_accents
 
 logger = logging.getLogger(__name__)
@@ -126,17 +128,44 @@ def store_chunks(
     """Store the chunks of one document in its own collection.
 
     An earlier version of the same file in the session is replaced, otherwise
-    an audit would read both versions.
+    an audit would read both versions. It stays when the new one cannot be stored.
     """
     client = create_persistent_chroma_client()
-    for previous in client.list_collections():
-        metadata = previous.metadata or {}
-        if metadata.get("session_id") == str(session_id) and metadata.get("filename") == filename:
-            _delete_collection(client, previous)
-    if not chunks:
-        return 0
+    previous_versions = [
+        collection
+        for collection in client.list_collections()
+        if (metadata := collection.metadata or {}).get("session_id") == str(session_id)
+        and metadata.get("filename") == filename
+    ]
+    if chunks:
+        collection = _create_document_collection(
+            client, session_id, document_id, filename=filename, doc_type=doc_type
+        )
+        try:
+            _add_chunks(collection, session_id, document_id, chunks)
+        except Exception:
+            _delete_collection(client, collection)
+            raise
+    for previous in previous_versions:
+        _delete_collection(client, previous)
 
-    collection = client.create_collection(
+    for chunk in chunks:
+        knowledge_graph.add_triples(
+            session_id=session_id,
+            document_id=document_id,
+            chunk_id=chunk.chunk_id,
+            triples=chunk.knowledge_triples,
+        )
+    logger.info(
+        "stored chunks=%d document_id=%s session_id=%s", len(chunks), document_id, session_id
+    )
+    return len(chunks)
+
+
+def _create_document_collection(
+    client: ClientAPI, session_id: UUID, document_id: UUID, *, filename: str, doc_type: str
+) -> Collection:
+    return client.create_collection(
         name=document_collection_name(document_id),
         embedding_function=get_embedding_function(),  # type: ignore[arg-type]
         metadata={
@@ -150,6 +179,11 @@ def store_chunks(
             "created_at": int(time.time()),
         },
     )
+
+
+def _add_chunks(
+    collection: Collection, session_id: UUID, document_id: UUID, chunks: list[TextChunk]
+) -> None:
     for start in range(0, len(chunks), _STORE_BATCH_SIZE):
         batch = chunks[start : start + _STORE_BATCH_SIZE]
         rows: dict[str, Any] = {
@@ -175,56 +209,56 @@ def store_chunks(
         if len(chunks) < _PERSIST_AFTER:  # Too few to reach the disk, so write them twice.
             collection.upsert(**rows)
 
-    for chunk in chunks:
-        knowledge_graph.add_triples(
-            session_id=session_id,
-            document_id=document_id,
-            chunk_id=chunk.chunk_id,
-            triples=chunk.knowledge_triples,
-        )
-
-    logger.info(
-        "stored chunks=%d document_id=%s session_id=%s", len(chunks), document_id, session_id
-    )
-    return len(chunks)
-
 
 def delete_session_documents(session_id: UUID) -> int:
     """Delete every document collection of a session and return their number."""
-    return _delete_where(lambda metadata: metadata.get("session_id") == str(session_id))
+    client = create_persistent_chroma_client()
+    return _delete_and_erase(
+        client,
+        [
+            collection
+            for collection in client.list_collections()
+            if (collection.metadata or {}).get("session_id") == str(session_id)
+        ],
+    )
 
 
 def delete_expired_documents(max_age: timedelta) -> int:
-    """Delete document collections older than ``max_age``.
+    """Delete the documents of every session without an upload for ``max_age``.
 
     Collections without a creation time (the legal corpus, and documents indexed
     before retention existed) are left alone.
     """
-    oldest_allowed = time.time() - max_age.total_seconds()
-
-    def is_expired(metadata: dict[str, Any]) -> bool:
-        created_at = metadata.get("created_at")
-        return isinstance(created_at, (int, float)) and created_at < oldest_allowed
-
-    return _delete_where(is_expired)
-
-
-def _delete_where(should_delete: Callable[[dict[str, Any]], bool]) -> int:
     client = create_persistent_chroma_client()
-    matching = [
-        collection
+    dated = [
+        (collection, str(collection.metadata.get("session_id")), float(created_at))
         for collection in client.list_collections()
-        if should_delete(collection.metadata or {})
+        if collection.metadata
+        and isinstance(created_at := collection.metadata.get("created_at"), (int, float))
     ]
-    for collection in matching:
+    last_upload: dict[str, float] = {}
+    for _, session_id, created_at in dated:
+        last_upload[session_id] = max(created_at, last_upload.get(session_id, 0.0))
+
+    oldest_allowed = time.time() - max_age.total_seconds()
+    return _delete_and_erase(
+        client,
+        [item for item, session_id, _ in dated if last_upload[session_id] < oldest_allowed],
+    )
+
+
+def _delete_and_erase(client: ClientAPI, collections: list[Collection]) -> int:
+    for collection in collections:
         _delete_collection(client, collection)
-    return len(matching)
+    erase_deleted_data(get_settings().chroma_path)
+    return len(collections)
 
 
 def _delete_collection(client: ClientAPI, collection: Collection) -> None:
     # Another request may have deleted it already.
     with suppress(NotFoundError):
         client.delete_collection(name=collection.name)
+        mark_deleted_data()
     _forget_collection(collection)
 
 

@@ -12,8 +12,10 @@ ACCEPTED_EXTENSIONS = (".pdf", ".docx")
 _MAX_FILENAME_LENGTH = 180
 _PDF_HEADER_WINDOW = 1024
 _MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
-_MAX_DOCX_XML_BYTES = 50 * 1024 * 1024  # Parsed into memory, unlike images.
+_MAX_DOCX_XML_BYTES = 50 * 1024 * 1024  # Everything but images is parsed into memory.
 _MAX_DOCX_ENTRIES = 5_000
+_MAX_ZIP_DIRECTORY_BYTES = 2 * 1024 * 1024
+_DOCX_MEDIA_FOLDER = "word/media/"
 _DOCX_MAIN_PART = "word/document.xml"
 # Characters that could break out of log lines, headers, prompts or paths.
 _UNSAFE_CHARACTERS = re.compile(r'[<>:"|?*]')
@@ -77,6 +79,8 @@ def _is_safe_docx(payload: bytes) -> bool:
     ``zipfile`` never inflates an entry past its declared size, so summing the
     declared sizes is a sound upper bound.
     """
+    if not _has_small_zip_directory(payload):
+        return False
     try:
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             entries = archive.infolist()
@@ -85,7 +89,17 @@ def _is_safe_docx(payload: bytes) -> bool:
     return (
         len(entries) <= _MAX_DOCX_ENTRIES
         and sum(entry.file_size for entry in entries) <= _MAX_DOCX_UNCOMPRESSED_BYTES
-        and sum(entry.file_size for entry in entries if entry.filename.endswith((".xml", ".rels")))
+        and sum(e.file_size for e in entries if not e.filename.startswith(_DOCX_MEDIA_FOLDER))
         <= _MAX_DOCX_XML_BYTES
         and any(entry.filename == _DOCX_MAIN_PART for entry in entries)
     )
+
+
+def _has_small_zip_directory(payload: bytes) -> bool:
+    """Check the size of the entry list before ``zipfile`` reads all of it into memory."""
+    end_record_size = 22
+    start = payload.rfind(b"PK\x05\x06", -(end_record_size + 65_535), len(payload) - 18)
+    if start < 0 or payload[max(start - 20, 0) : start].startswith(b"PK\x06\x07"):
+        return False  # No ZIP file, or a ZIP64 one, which no real DOCX needs.
+    directory_size = int.from_bytes(payload[start + 12 : start + 16], "little")
+    return directory_size <= _MAX_ZIP_DIRECTORY_BYTES

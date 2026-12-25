@@ -1,6 +1,7 @@
 """Shared fixtures: ScriptedAnthropic fake, FakeRagService, sample chunks.
 
-The test suite never speaks to the real Anthropic API or the real ChromaDB.
+The test suite never speaks to the real Anthropic API, and keeps its ChromaDB
+data, logs and reports in a temporary folder.
 `ScriptedAnthropic` plays back a pre-built turn list; `FakeRagService` returns
 canned `EvidenceChunk` lists keyed by `(doc_type, query_substring)`.
 """

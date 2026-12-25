@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from app.core.logging import RedactingFilter, configure_logging
+from app.core.logging import configure_logging, crash_report
 from app.core.settings import Settings, get_settings
 
 
@@ -98,18 +98,39 @@ def test_redacting_filter_masks_known_keys(caplog) -> None:
     assert getattr(record, "agent_id", None) == "master_file_agent"  # not redacted
 
 
-def test_redacting_filter_handles_dict_args() -> None:
-    f = RedactingFilter(("text", "quote"))
-    rec = logging.LogRecord(
-        name="x",
-        level=logging.INFO,
-        pathname=__file__,
-        lineno=1,
-        msg="m",
-        args={"text": "hello", "agent_id": "a"},
-        exc_info=None,
-    )
-    f.filter(rec)
-    assert isinstance(rec.args, dict)
-    assert rec.args["text"] == "<redacted:5 chars>"
-    assert rec.args["agent_id"] == "a"
+def test_dict_arguments_are_redacted(caplog) -> None:
+    configure_logging(get_settings())
+
+    with caplog.at_level(logging.INFO):
+        logging.getLogger("x").info("%(text)s %(agent_id)s", {"text": "hello", "agent_id": "a"})
+
+    assert caplog.records[-1].getMessage() == "<redacted:5 chars> a"
+
+
+def test_empty_paths_disable_file_output(monkeypatch) -> None:
+    monkeypatch.setenv("NECTAR_LOG_FILE_PATH", "")
+    monkeypatch.setenv("NECTAR_AUDIT_REPORT_DIR", "")
+
+    settings = Settings()
+
+    assert settings.log_file_path is None
+    assert settings.audit_report_dir is None
+
+
+def test_crash_report_leaves_the_message_out() -> None:
+    text = "confidential"
+    try:
+        raise ValueError(text)
+    except ValueError as exc:
+        report = crash_report(exc)
+
+    assert report.startswith("ValueError\n")
+    assert "test_crash_report" in report
+    assert text not in report
+
+
+@pytest.mark.parametrize("value", ["https://a.hu, https://b.hu", '["https://a.hu", "https://b.hu"]'])
+def test_cors_origins_accept_a_plain_and_a_json_list(monkeypatch, value: str) -> None:
+    monkeypatch.setenv("NECTAR_CORS_ALLOWED_ORIGINS", value)
+
+    assert Settings().cors_allowed_origins == ("https://a.hu", "https://b.hu")

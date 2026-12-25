@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
+
 from app.models.schemas import (
     AuditReport,
     BenchmarkRisk,
@@ -12,7 +14,7 @@ from app.models.schemas import (
     MissingElement,
     RiskSeverity,
 )
-from app.services.report_builder import build_enterprise_report_payload
+from app.services.report_builder import _title_from_text, build_enterprise_report_payload
 
 
 def test_build_enterprise_report_payload_computes_expected_sections() -> None:
@@ -69,3 +71,16 @@ def test_build_enterprise_report_payload_computes_expected_sections() -> None:
     assert len(payload.remediation_plan.short_90) == 1
     assert len(payload.remediation_plan.mid_180) == 1
     assert len(payload.remediation_plan.all_actions) == 3
+
+
+@pytest.mark.parametrize(
+    ("text", "title"),
+    [
+        ("A 45/2025. (XII. 23.) NGM rendelet szerint hiányos. Pótolni kell.",
+         "A 45/2025. (XII. 23.) NGM rendelet szerint hiányos"),
+        ("A Tao. tv. 18. § szerint eltér.", "A Tao. tv. 18. § szerint eltér"),
+        ("", "Megállapítás"),
+    ],
+)
+def test_titles_end_at_the_sentence_not_at_an_abbreviation(text: str, title: str) -> None:
+    assert _title_from_text(text) == title

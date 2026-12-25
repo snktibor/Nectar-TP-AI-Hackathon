@@ -1,0 +1,138 @@
+"""Deleted documents must not stay readable in the files of the vector store."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from threading import Thread
+from uuid import UUID, uuid4
+
+import pytest
+from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
+
+from app.core.settings import get_settings
+from app.services import vector_store
+from app.services.chroma_client import create_persistent_chroma_client
+from app.services.chunker import chunk_document
+
+_MARKER = "TITKOS-ADAT-4711"
+
+
+class _ConstantEmbedding(EmbeddingFunction[Documents]):
+    def __init__(self) -> None:
+        """Nothing to configure."""
+
+    def __call__(self, input: Documents) -> Embeddings:
+        return [[1.0, float(len(text) % 7), 2.0] for text in input]  # type: ignore[misc]
+
+
+@pytest.fixture
+def store(monkeypatch, tmp_path):
+    monkeypatch.setattr(get_settings(), "chroma_path", tmp_path)
+    monkeypatch.setattr(vector_store, "get_embedding_function", _ConstantEmbedding)
+    return tmp_path
+
+
+def _store(session_id: UUID, marker: str, filename: str = "a.pdf") -> UUID:
+    document_id = uuid4()
+    text = "\n\n".join(f"{marker} {index} " + "szöveg " * 100 for index in range(40))
+    chunks = chunk_document([(1, text)], filename, "contract")
+    vector_store.store_chunks(
+        session_id, document_id, chunks, filename=filename, doc_type="contract"
+    )
+    return document_id
+
+
+def _is_on_disk(store, marker: str) -> bool:
+    return any(
+        marker.encode() in path.read_bytes() for path in store.rglob("*") if path.is_file()
+    )
+
+
+def test_deleted_text_is_erased_from_disk(store) -> None:
+    deleted, kept = uuid4(), uuid4()
+    _store(deleted, _MARKER)
+    kept_document = _store(kept, "MARADO-ADAT")
+    assert _is_on_disk(store, _MARKER)
+
+    assert vector_store.delete_session_documents(deleted) == 1
+
+    assert not _is_on_disk(store, _MARKER)
+    collection = create_persistent_chroma_client().get_collection(
+        vector_store.document_collection_name(kept_document),
+        embedding_function=_ConstantEmbedding(),
+    )
+    assert vector_store._dense_hits(collection, "MARADO-ADAT", 3)
+
+
+def test_vectors_of_deleted_documents_are_erased(store) -> None:
+    session_id = uuid4()
+    _store(session_id, _MARKER)
+    unrelated = store / str(uuid4())
+    unrelated.mkdir()
+    (unrelated / "notes.txt").write_text("not a vector folder")
+    assert len([path for path in store.iterdir() if path.is_dir()]) == 2
+
+    vector_store.delete_session_documents(session_id)
+
+    # Windows keeps the emptied files until ChromaDB closes them.
+    left = [path for path in store.rglob("*") if path.is_file() and path.stat().st_size]
+    assert {path.name for path in left} == {"chroma.sqlite3", "notes.txt"}
+
+
+def test_documents_can_be_stored_while_others_are_erased(store) -> None:
+    errors: list[Exception] = []
+
+    def store_and_delete() -> None:
+        try:
+            for _ in range(4):
+                session_id = uuid4()
+                _store(session_id, _MARKER)
+                assert vector_store.delete_session_documents(session_id) == 1
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [Thread(target=store_and_delete) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert vector_store.delete_expired_documents(timedelta(hours=24)) == 0
+    assert not _is_on_disk(store, _MARKER)
+
+
+def _make_old(collection) -> None:
+    # ChromaDB does not accept the index settings again.
+    metadata = {k: v for k, v in collection.metadata.items() if not k.startswith("hnsw:")}
+    collection.modify(metadata={**metadata, "created_at": 1})
+
+
+def test_retention_looks_at_the_last_upload_of_a_session(store) -> None:
+    session_id = uuid4()
+    _store(session_id, "REGI", "a.pdf")
+    client = create_persistent_chroma_client()
+    [old] = client.list_collections()
+    _make_old(old)
+    _store(session_id, "UJ", "b.pdf")
+
+    assert vector_store.delete_expired_documents(timedelta(hours=24)) == 0
+
+    for collection in client.list_collections():
+        _make_old(collection)
+    assert vector_store.delete_expired_documents(timedelta(hours=24)) == 2
+
+
+def test_failed_storage_keeps_the_earlier_version(store, monkeypatch) -> None:
+    session_id = uuid4()
+    earlier = _store(session_id, "KORABBI")
+
+    def failing_add(*_args) -> None:
+        raise TypeError("tokenizer")
+
+    monkeypatch.setattr(vector_store, "_add_chunks", failing_add)
+    with pytest.raises(TypeError):
+        _store(session_id, "UJABB")
+
+    names = [collection.name for collection in create_persistent_chroma_client().list_collections()]
+    assert names == [vector_store.document_collection_name(earlier)]

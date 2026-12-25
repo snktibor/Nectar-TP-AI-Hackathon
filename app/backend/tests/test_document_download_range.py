@@ -25,6 +25,7 @@ def test_build_file_response_returns_partial_content() -> None:
         filename="sample.pdf",
         media_type="application/pdf",
         range_header="bytes=2-5",
+        cache_control="no-store",
     )
 
     assert response.status_code == status.HTTP_206_PARTIAL_CONTENT
@@ -41,6 +42,7 @@ def test_build_file_response_rejects_invalid_range() -> None:
             filename="sample.pdf",
             media_type="application/pdf",
             range_header="bytes=30-40",
+            cache_control="no-store",
         )
 
     assert exc_info.value.status_code == status.HTTP_416_RANGE_NOT_SATISFIABLE
@@ -53,6 +55,7 @@ def test_build_file_response_encodes_non_latin1_filenames() -> None:
         filename="szerz\u0151d\u00e9s.pdf",
         media_type="application/pdf",
         range_header=None,
+        cache_control="no-store",
     )
 
     assert response.headers["content-disposition"] == (

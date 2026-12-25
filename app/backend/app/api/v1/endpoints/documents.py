@@ -253,7 +253,9 @@ async def download_document(
         )
 
     media_type = _MEDIA_TYPES.get(file_extension(filename), "application/octet-stream")
-    return build_file_response(payload, filename, media_type, range_header)
+    return build_file_response(
+        payload, filename, media_type, range_header, cache_control="no-store"
+    )
 
 
 def _register(

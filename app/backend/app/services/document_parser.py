@@ -1,6 +1,6 @@
 """Document text extraction for PDF and DOCX files.
 
-Uses pypdf for PDF and python-docx for DOCX. Returns structured text
+Uses pypdf for PDF and lxml for DOCX. Returns structured text
 with page/section boundaries preserved for downstream chunking.
 """
 
@@ -8,15 +8,17 @@ from __future__ import annotations
 
 import io
 import logging
+import zipfile
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 # Limits for hostile or damaged files. Real packages stay far below them.
 _MAX_PAGES = 3_000
-_MAX_TOTAL_CHARACTERS = 20_000_000
+# Indexing takes about 40 ms per 1,000 characters and cannot be interrupted.
+MAX_TOTAL_CHARACTERS = 2_000_000
 _MAX_DOCX_ELEMENTS = 2_000_000
 
 UNREADABLE_MESSAGE = "The document could not be read. It may be damaged or password protected."
@@ -78,11 +80,16 @@ def _within_limits(pages: Iterator[PageContent]) -> list[PageContent]:
     total_characters = 0
     for page in pages:
         total_characters += len(page.text)
-        if page.page_number > _MAX_PAGES or total_characters > _MAX_TOTAL_CHARACTERS:
+        if page.page_number > _MAX_PAGES or total_characters > MAX_TOTAL_CHARACTERS:
             raise _DocumentTooLargeError
         if page.text:
-            accepted.append(page)
+            accepted.append(replace(page, text=_without_lone_surrogates(page.text)))
     return accepted
+
+
+def _without_lone_surrogates(text: str) -> str:
+    """Join surrogate pairs and replace broken ones, which no tokenizer or encoder accepts."""
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 # The parser libraries are imported on use: each upload is parsed in a process of
@@ -98,13 +105,18 @@ def _docx_sections(content: bytes) -> Iterator[PageContent]:
     """Yield blocks of text separated by empty paragraphs, tables included.
 
     DOCX files carry no page numbers, so the ordinal of the block stands in for one.
-    The XML is read directly: python-docx repeats a merged cell for every column
-    it spans and resolves vertical merges recursively, which hostile or merely
-    long tables turn into minutes of work.
+    The main XML part is read directly. A DOCX library follows links to parts under
+    any name, which evades the size limits of the upload, and it repeats merged cells
+    for every column they span, which turns long tables into minutes of work.
     """
-    from docx import Document
+    from lxml import etree
 
-    body = Document(io.BytesIO(content)).element.body
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        main_part = archive.read("word/document.xml")
+    safe_parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    body = etree.fromstring(main_part, safe_parser).find(f"{_W}body")
+    if body is None:
+        raise ValueError("The document has no body.")
     if sum(1 for _ in body.iter()) > _MAX_DOCX_ELEMENTS:
         raise _DocumentTooLargeError
 

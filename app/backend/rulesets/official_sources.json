@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026-05-12.4",
+  "catalog_version": "2026-05-12.5",
   "description": "Pinned official legal sources used to build the NECTAR TP legal_knowledge RAG collection. Each indexed source is a cached PDF with a verified hash plus agent-scope and topic metadata for deterministic legal-RAG reranking.",
   "sources": [
     {
@@ -29,9 +29,9 @@
         {"value": "hu_act_lxxxi_1996_tao.pdf", "kind": "filename"}
       ],
       "sections": [
-        {"section_id": "HU_Act_LXXXI_1996.18", "label": "18. §", "title": "Szokasos piaci ar", "page_hint": 17, "citation_label": "Tao. tv. 18. §"},
-        {"section_id": "HU_Act_LXXXI_1996.19", "label": "19. §", "title": "Tarsasagi ado merteke", "page_hint": 18, "citation_label": "Tao. tv. 19. §"},
-        {"section_id": "HU_Act_LXXXI_1996.31_B", "label": "31/B. §", "title": "Kapcsolt vallalkozasi adatszolgaltatasi kotelesseg", "page_hint": 30, "citation_label": "Tao. tv. 31/B. §"}
+        {"section_id": "HU_Act_LXXXI_1996.18", "label": "18. §", "title": "Szokasos piaci ar", "page_hint": 70, "citation_label": "Tao. tv. 18. §"},
+        {"section_id": "HU_Act_LXXXI_1996.19", "label": "19. §", "title": "Tarsasagi ado merteke", "page_hint": 83, "citation_label": "Tao. tv. 19. §"},
+        {"section_id": "HU_Act_LXXXI_1996.31_B", "label": "31/B. §", "title": "Kapcsolt vallalkozasi adatszolgaltatasi kotelesseg", "page_hint": null, "citation_label": "Tao. tv. 31/B. §"}
       ]
     },
     {
@@ -62,9 +62,9 @@
       ],
       "sections": [
         {"section_id": "45_2025_NGM.section_1", "label": "1. §", "title": "Altalanos rendelkezesek", "page_hint": 0, "citation_label": "45/2025. NGM 1. §"},
-        {"section_id": "45_2025_NGM.section_4", "label": "4. §", "title": "Transzferar-nyilvantartas tartalmi elemei", "page_hint": 3, "citation_label": "45/2025. NGM 4. §"},
-        {"section_id": "45_2025_NGM.section_6", "label": "6. §", "title": "Benchmark es osszehasonlito elemzes", "page_hint": 5, "citation_label": "45/2025. NGM 6. §"},
-        {"section_id": "45_2025_NGM.section_8", "label": "8. §", "title": "Zaro rendelkezesek", "page_hint": 8, "citation_label": "45/2025. NGM 8. §"}
+        {"section_id": "45_2025_NGM.section_4", "label": "4. §", "title": "Transzferar-nyilvantartas tartalmi elemei", "page_hint": 2, "citation_label": "45/2025. NGM 4. §"},
+        {"section_id": "45_2025_NGM.section_6", "label": "6. §", "title": "Benchmark es osszehasonlito elemzes", "page_hint": 4, "citation_label": "45/2025. NGM 6. §"},
+        {"section_id": "45_2025_NGM.section_8", "label": "8. §", "title": "Kapcsolt ugyletek osszevonasa", "page_hint": 7, "citation_label": "45/2025. NGM 8. §"}
       ]
     },
     {
@@ -95,11 +95,11 @@
         {"value": "hu_nav_transfer_pricing_data_service_guide.pdf", "kind": "filename"}
       ],
       "sections": [
-        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.obligation", "label": "1.", "title": "Adatszolgaltatasi kotelezettseg", "page_hint": 2, "citation_label": "NAV/PM TP adatszolg. taj. 1."},
-        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.exemptions", "label": "6.", "title": "Teljeskoruen mentesulo ugyletek", "page_hint": 5, "citation_label": "NAV/PM TP adatszolg. taj. 6."},
-        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.transaction_labels", "label": "8.", "title": "Ugyletmegnevezesek es TEAOR kapcsolat", "page_hint": 8, "citation_label": "NAV/PM TP adatszolg. taj. 8."},
-        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.tp_method", "label": "8.6.", "title": "Szokasos piaci ar-megallapitasi modszer", "page_hint": 23, "citation_label": "NAV/PM TP adatszolg. taj. 8.6."},
-        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.tested_party", "label": "8.7.", "title": "Tesztelt fel es jovedelmezosegi mutatok", "page_hint": 25, "citation_label": "NAV/PM TP adatszolg. taj. 8.7."}
+        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.obligation", "label": "1.", "title": "Adatszolgaltatasi kotelezettseg", "page_hint": null, "citation_label": "NAV/PM TP adatszolg. taj. 1."},
+        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.exemptions", "label": "6.", "title": "Teljeskoruen mentesulo ugyletek", "page_hint": null, "citation_label": "NAV/PM TP adatszolg. taj. 6."},
+        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.transaction_labels", "label": "8.", "title": "Ugyletmegnevezesek es TEAOR kapcsolat", "page_hint": null, "citation_label": "NAV/PM TP adatszolg. taj. 8."},
+        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.tp_method", "label": "8.6.", "title": "Szokasos piaci ar-megallapitasi modszer", "page_hint": null, "citation_label": "NAV/PM TP adatszolg. taj. 8.6."},
+        {"section_id": "NAV_TP_DATA_SERVICE_GUIDE_2024.tested_party", "label": "8.7.", "title": "Tesztelt fel es jovedelmezosegi mutatok", "page_hint": null, "citation_label": "NAV/PM TP adatszolg. taj. 8.7."}
       ]
     },
     {
@@ -130,9 +130,9 @@
         {"value": "hu_nav_corporate_tax_info_booklet_41_2026.pdf", "kind": "filename"}
       ],
       "sections": [
-        {"section_id": "NAV_INFO_BOOKLET_41_TAO_2026.arm_length", "label": "7.", "title": "Szokasos piaci ar es kapcsolt vallalkozas", "page_hint": 16, "citation_label": "NAV 41. fuzet 7."},
-        {"section_id": "NAV_INFO_BOOKLET_41_TAO_2026.adjustment", "label": "7.", "title": "Adoalap-korrekcio szokasos piaci artol elteres miatt", "page_hint": 17, "citation_label": "NAV 41. fuzet 7."},
-        {"section_id": "NAV_INFO_BOOKLET_41_TAO_2026.tax_rate", "label": "10.", "title": "A tarsasagi ado merteke", "page_hint": 26, "citation_label": "NAV 41. fuzet 10."}
+        {"section_id": "NAV_INFO_BOOKLET_41_TAO_2026.arm_length", "label": "5.13.", "title": "Szokasos piaci ar es kapcsolt vallalkozas", "page_hint": 14, "citation_label": "NAV 41. fuzet 5.13."},
+        {"section_id": "NAV_INFO_BOOKLET_41_TAO_2026.adjustment", "label": "5.13.", "title": "Adoalap-korrekcio szokasos piaci artol elteres miatt", "page_hint": 15, "citation_label": "NAV 41. fuzet 5.13."},
+        {"section_id": "NAV_INFO_BOOKLET_41_TAO_2026.tax_rate", "label": "10.", "title": "A tarsasagi ado merteke", "page_hint": 25, "citation_label": "NAV 41. fuzet 10."}
       ]
     },
     {
@@ -162,8 +162,8 @@
         {"value": "hu_magyar_kozlony_2025_157.pdf", "kind": "filename"}
       ],
       "sections": [
-        {"section_id": "HU_MAGYAR_KOZLONY_2025_157.ngm_45_header", "label": "45/2025. (XII. 23.) NGM", "title": "Rendelet kozzetetele", "page_hint": 3, "citation_label": "MK 2025/157. 45/2025. NGM"},
-        {"section_id": "HU_MAGYAR_KOZLONY_2025_157.tp_scope", "label": "45/2025. NGM", "title": "Transzferar nyilvantartasi kotelezettseg", "page_hint": 4, "citation_label": "MK 2025/157. TP rendelet"}
+        {"section_id": "HU_MAGYAR_KOZLONY_2025_157.ngm_45_header", "label": "45/2025. (XII. 23.) NGM", "title": "Rendelet kozzetetele", "page_hint": 131, "citation_label": "MK 2025/157. 45/2025. NGM"},
+        {"section_id": "HU_MAGYAR_KOZLONY_2025_157.tp_scope", "label": "45/2025. NGM", "title": "Transzferar nyilvantartasi kotelezettseg", "page_hint": 132, "citation_label": "MK 2025/157. TP rendelet"}
       ]
     },
     {
@@ -193,9 +193,9 @@
         {"value": "oecd_transfer_pricing_guidelines_2010_hu.pdf", "kind": "filename"}
       ],
       "sections": [
-        {"section_id": "OECD_TPG_2010_HU.CH_I", "label": "I. fejezet", "title": "A szokasos piaci ar elve", "page_hint": 5, "citation_label": "OECD TPG HU I. fejezet"},
-        {"section_id": "OECD_TPG_2010_HU.CH_II", "label": "II. fejezet", "title": "Transzferar modszer", "page_hint": 6, "citation_label": "OECD TPG HU II. fejezet"},
-        {"section_id": "OECD_TPG_2010_HU.CH_V", "label": "V. fejezet", "title": "Dokumentacio", "page_hint": 9, "citation_label": "OECD TPG HU V. fejezet"}
+        {"section_id": "OECD_TPG_2010_HU.CH_I", "label": "I. fejezet", "title": "A szokasos piaci ar elve", "page_hint": 32, "citation_label": "OECD TPG HU I. fejezet"},
+        {"section_id": "OECD_TPG_2010_HU.CH_II", "label": "II. fejezet", "title": "Transzferar modszer", "page_hint": 62, "citation_label": "OECD TPG HU II. fejezet"},
+        {"section_id": "OECD_TPG_2010_HU.CH_V", "label": "V. fejezet", "title": "Dokumentacio", "page_hint": 200, "citation_label": "OECD TPG HU V. fejezet"}
       ]
     },
     {
@@ -225,12 +225,12 @@
         {"value": "oecd_tpg_2022_en.pdf", "kind": "filename"}
       ],
       "sections": [
-        {"section_id": "OECD_TPG_2022.Ch_I", "label": "Chapter I", "title": "The arm's length principle", "page_hint": 16, "citation_label": "OECD TPG 2022 Ch. I"},
-        {"section_id": "OECD_TPG_2022.Ch_II", "label": "Chapter II", "title": "Transfer pricing methods", "page_hint": 68, "citation_label": "OECD TPG 2022 Ch. II"},
-        {"section_id": "OECD_TPG_2022.Ch_III", "label": "Chapter III", "title": "Comparability analysis", "page_hint": 94, "citation_label": "OECD TPG 2022 Ch. III"},
-        {"section_id": "OECD_TPG_2022.Ch_V", "label": "Chapter V", "title": "Documentation", "page_hint": 160, "citation_label": "OECD TPG 2022 Ch. V"},
-        {"section_id": "OECD_TPG_2022.Ch_VI", "label": "Chapter VI", "title": "Intangibles", "page_hint": 182, "citation_label": "OECD TPG 2022 Ch. VI"},
-        {"section_id": "OECD_TPG_2022.Ch_VII", "label": "Chapter VII", "title": "Intra-group services", "page_hint": 248, "citation_label": "OECD TPG 2022 Ch. VII"}
+        {"section_id": "OECD_TPG_2022.Ch_I", "label": "Chapter I", "title": "The arm's length principle", "page_hint": 30, "citation_label": "OECD TPG 2022 Ch. I"},
+        {"section_id": "OECD_TPG_2022.Ch_II", "label": "Chapter II", "title": "Transfer pricing methods", "page_hint": 94, "citation_label": "OECD TPG 2022 Ch. II"},
+        {"section_id": "OECD_TPG_2022.Ch_III", "label": "Chapter III", "title": "Comparability analysis", "page_hint": 150, "citation_label": "OECD TPG 2022 Ch. III"},
+        {"section_id": "OECD_TPG_2022.Ch_V", "label": "Chapter V", "title": "Documentation", "page_hint": 228, "citation_label": "OECD TPG 2022 Ch. V"},
+        {"section_id": "OECD_TPG_2022.Ch_VI", "label": "Chapter VI", "title": "Intangibles", "page_hint": 246, "citation_label": "OECD TPG 2022 Ch. VI"},
+        {"section_id": "OECD_TPG_2022.Ch_VII", "label": "Chapter VII", "title": "Intra-group services", "page_hint": 314, "citation_label": "OECD TPG 2022 Ch. VII"}
       ]
     }
   ]

@@ -67,3 +67,24 @@ def test_validate_content_rejects_decompression_bomb(monkeypatch) -> None:
     assert len(bomb) < 10_000
     with pytest.raises(InvalidUploadError):
         validate_content("a.docx", bomb)
+
+
+def test_text_parts_are_limited_under_any_name(monkeypatch) -> None:
+    monkeypatch.setattr(upload_validation, "_MAX_DOCX_XML_BYTES", 1_000)
+    with pytest.raises(InvalidUploadError):
+        validate_content("a.docx", _zip("word/document.xml", "word/main.bin", content=b"x" * 900))
+
+    with_image = _zip("word/document.xml", "word/media/image1.png", content=b"x" * 900)
+    validate_content("a.docx", with_image)
+
+
+def test_archives_with_a_huge_entry_list_are_refused_before_reading_it(monkeypatch) -> None:
+    monkeypatch.setattr(upload_validation, "_MAX_ZIP_DIRECTORY_BYTES", 10_000)
+    crowded = _zip("word/document.xml", *(f"part{index}.xml" for index in range(1_000)))
+
+    def fail(*_args):
+        raise AssertionError("the entry list was read")
+
+    monkeypatch.setattr(upload_validation.zipfile, "ZipFile", fail)
+    with pytest.raises(InvalidUploadError):
+        validate_content("a.docx", crowded)

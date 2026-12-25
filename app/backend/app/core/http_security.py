@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
-import traceback
 from collections.abc import Callable
 
 from fastapi import HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.logging import crash_report
 
 logger = logging.getLogger(__name__)
 
@@ -67,12 +68,7 @@ class UnhandledErrorMiddleware:
         try:
             await self._app(scope, receive, tracked_send)
         except Exception as exc:
-            # Type and stack only: the message can quote document content.
-            logger.error(
-                "unhandled exception: %s\n%s",
-                type(exc).__name__,
-                "".join(traceback.format_tb(exc.__traceback__)),
-            )
+            logger.error("unhandled exception: %s", crash_report(exc))
             if started:
                 raise
             await self._error_response()(scope, receive, send)

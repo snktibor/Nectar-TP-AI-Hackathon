@@ -317,6 +317,7 @@
       {
         "contains_any": [
           "nectartp_report",
+          "nectartp_enterprise_report",
           "nectar_tp_report",
           "tp_report_",
           "megfelelosegi_jelentes",

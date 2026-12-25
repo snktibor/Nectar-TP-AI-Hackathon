@@ -50,7 +50,7 @@ class LegalSourceSectionConfig(BaseModel):
     section_id: str = Field(..., min_length=1)
     label: str = Field(..., min_length=1)
     title: str = Field(..., min_length=1)
-    page_hint: int | None = Field(default=None, ge=0)
+    page_hint: int | None = Field(default=None, ge=0, description="0-based PDF page.")
     citation_label: str = Field(..., min_length=1)
 
 
@@ -235,11 +235,11 @@ def source_section_for_page(
     source: LegalSourceConfig,
     page_number: int,
 ) -> LegalSourceSectionConfig | None:
-    """Return the best catalog section anchor for a 1-based PDF page."""
+    """Return the section that a 1-based PDF page belongs to. Page hints are 0-based."""
     eligible_sections = [
         section
         for section in source.sections
-        if section.page_hint is not None and section.page_hint <= page_number
+        if section.page_hint is not None and section.page_hint < page_number
     ]
     if not eligible_sections:
         return None

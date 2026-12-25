@@ -7,12 +7,14 @@ secret, a model id, or a budget reads it from `get_settings()` — never from
 
 from __future__ import annotations
 
+import json
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _OUTPUT_ROOT = BACKEND_ROOT.parent.parent / "logs"
@@ -39,6 +41,11 @@ class Settings(BaseSettings):
             "LlmClient.create() raises a clear error if it is missing at call time."
         ),
     )
+
+    @field_validator("log_file_path", "audit_report_dir", mode="before")
+    @classmethod
+    def _empty_path_disables_output(cls, value: object) -> object:
+        return None if value == "" else value
 
     @field_validator("anthropic_api_key", mode="before")
     @classmethod
@@ -157,7 +164,8 @@ class Settings(BaseSettings):
     )
 
     # ---- API hardening ----------------------------------------------------
-    cors_allowed_origins: tuple[str, ...] = Field(
+    # NoDecode: the validator below also accepts a comma-separated value.
+    cors_allowed_origins: Annotated[tuple[str, ...], NoDecode] = Field(
         default=(
             "http://localhost:5173",
             "http://127.0.0.1:5173",
@@ -184,6 +192,8 @@ class Settings(BaseSettings):
             return value
         if isinstance(value, list):
             return tuple(value)
+        if isinstance(value, str) and value.lstrip().startswith("["):
+            return tuple(json.loads(value))
         if isinstance(value, str):
             parts = [part.strip() for part in value.split(",") if part.strip()]
             return tuple(parts)
@@ -206,14 +216,14 @@ class Settings(BaseSettings):
         default=10, ge=1, le=100, description="File count limit of one ingest request."
     )
     max_request_bytes: int = Field(
-        default=250 * 1024 * 1024,
+        default=260 * 1024 * 1024,
         ge=1,
         description="Size limit of one upload or ingest request, all files together.",
     )
     parse_timeout_s: float = Field(
         default=120.0,
         gt=0.0,
-        description="Time limit for extracting the text of one uploaded file.",
+        description="Time limit for extracting the text of all files of one request.",
     )
     max_session_store_bytes: int = Field(
         default=1024 * 1024 * 1024,

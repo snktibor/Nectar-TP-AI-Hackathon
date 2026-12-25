@@ -12,7 +12,9 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 from app.core.settings import BACKEND_ROOT, get_settings
 from app.services.document_parser import (
@@ -32,14 +34,36 @@ _SECRET_NAME_PARTS = ("KEY", "TOKEN", "SECRET", "PASSWORD")
 _parser_threads = ThreadPoolExecutor(_MAX_PARALLEL_PARSERS, thread_name_prefix="parser")
 
 
-async def parse_isolated(filename: str, content: bytes) -> ParsedDocument:
-    """Extract the text of an upload without blocking the server process."""
+@dataclass
+class _TimeBudget:
+    """Parser time left for one request, so that slow files cannot hold the pool for long."""
+
+    remaining_s: float
+
+
+async def parse_batch(files: list[tuple[str, bytes]]) -> list[ParsedDocument]:
+    """Extract the text of the uploads in parallel, without blocking the server process."""
     loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(_parser_threads, _run_child, filename, content)
+    budget = _TimeBudget(get_settings().parse_timeout_s)
+    return await asyncio.gather(
+        *(
+            loop.run_in_executor(_parser_threads, _parse_within, budget, name, content)
+            for name, content in files
+        )
+    )
 
 
-def _run_child(filename: str, content: bytes) -> ParsedDocument:
-    timeout = get_settings().parse_timeout_s
+def _parse_within(budget: _TimeBudget, filename: str, content: bytes) -> ParsedDocument:
+    if budget.remaining_s <= 0:
+        return ParsedDocument(filename=filename, error=TOO_LARGE_MESSAGE)
+    started = time.monotonic()
+    try:
+        return _run_child(filename, content, budget.remaining_s)
+    finally:
+        budget.remaining_s -= time.monotonic() - started
+
+
+def _run_child(filename: str, content: bytes, timeout: float) -> ParsedDocument:
     try:
         # Fixed command without a shell. The extension was validated on upload.
         completed = subprocess.run(  # noqa: S603

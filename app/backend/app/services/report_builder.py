@@ -329,6 +329,7 @@ def _build_financial_estimate(
 
 
 def _build_remediation_plan(records: list[_FindingRecord]) -> RemediationPlan:
+    """Turn the findings, which are sorted by severity, into dated actions."""
     actions: list[RemediationAction] = []
 
     for record in records:
@@ -349,13 +350,6 @@ def _build_remediation_plan(records: list[_FindingRecord]) -> RemediationPlan:
                 source_type=record.source_type,
             )
         )
-
-    actions.sort(
-        key=lambda action: (
-            _SEVERITY_ORDER[action.severity],
-            action.finding_ref,
-        )
-    )
 
     immediate = [a for a in actions if a.phase == RemediationPhase.IMMEDIATE_30]
     short = [a for a in actions if a.phase == RemediationPhase.SHORT_90]
@@ -393,12 +387,16 @@ def _owner_for_source_type(source_type: SeveritySourceType) -> str:
     return "Pénzügy + Adó"
 
 
+# A full stop that ends a sentence, unlike the ones in "45/2025. (XII. 23.) NGM" or "Tao. tv.".
+_SENTENCE_END = re.compile(r"(?<!\d)\.(?=\s+[A-ZÁÉÍÓÖŐÚÜŰ]|$)")
+
+
 def _title_from_text(text: str) -> str:
     trimmed = " ".join(text.split())
     if not trimmed:
         return "Megállapítás"
 
-    sentence = trimmed.split(".")[0].strip()
+    sentence = _SENTENCE_END.split(trimmed, maxsplit=1)[0].strip()
     if len(sentence) <= 110:
         return sentence
     return sentence[:107].rstrip() + "..."

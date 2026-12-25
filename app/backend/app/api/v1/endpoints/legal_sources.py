@@ -66,7 +66,13 @@ def download_legal_source_file(
                 "message": "Legal source file is unavailable.",
             },
         )
-    return build_file_response(file_path, file_path.name, "application/pdf", range_header)
+    return build_file_response(
+        file_path,
+        file_path.name,
+        "application/pdf",
+        range_header,
+        cache_control="private, max-age=300",
+    )
 
 
 def _source_or_404(catalog: LegalSourceCatalog, source_id: str) -> LegalSourceConfig:

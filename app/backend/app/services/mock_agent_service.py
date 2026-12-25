@@ -18,6 +18,7 @@ import random
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from app.core.logging import crash_report
 from app.core.settings import get_settings
 from app.models.schemas import (
     AgentRunResult,
@@ -107,8 +108,8 @@ class MockAgentService:
                 error=ErrorDetail(code="TASK_CANCELLED", message="Audit task was cancelled."),
             )
             raise
-        except Exception:
-            logger.exception("audit task crashed task_id=%s", task_id)
+        except Exception as exc:
+            logger.error("audit task crashed task_id=%s: %s", task_id, crash_report(exc))
             self._tasks.finish(
                 state,
                 stage="error",

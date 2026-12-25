@@ -1,10 +1,10 @@
 """In-memory store for the uploaded files of each audit session.
 
 The shape stays close to what an object-store or database backed version would
-expose, so the routing layer does not need to change. Sessions expire after a
-fixed time and the total size is capped, because the data is confidential and
-the process memory is finite. All methods run on the event loop, so none of them
-needs a lock; ``session_lock`` serializes the longer operations of one session.
+expose, so the routing layer does not need to change. Sessions expire a fixed
+time after their last upload and the total size is capped, because the data is
+confidential and the process memory is finite. All methods run on the event loop,
+so none of them needs a lock; ``session_lock`` serializes the longer operations of one session.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class SessionStorageFullError(RuntimeError):
 
 @dataclass
 class _Session:
-    created_at: datetime
+    last_upload: datetime
     records: dict[str, DocumentRecord] = field(default_factory=dict)
     payloads: dict[str, bytes] = field(default_factory=dict)
 
@@ -75,8 +75,8 @@ class SessionStore:
         """
         session = self._live_session(session_id)
         if session is None:
-            session = _Session(created_at=datetime.now(UTC))
-            self._sessions[session_id] = session
+            session = self._sessions[session_id] = _Session(last_upload=datetime.now(UTC))
+        session.last_upload = datetime.now(UTC)
         session.payloads[filename] = payload
 
     def add_record(self, record: DocumentRecord) -> None:
@@ -115,4 +115,4 @@ class SessionStore:
         return session
 
     def _is_expired(self, session: _Session) -> bool:
-        return datetime.now(UTC) - session.created_at > self._ttl
+        return datetime.now(UTC) - session.last_upload > self._ttl

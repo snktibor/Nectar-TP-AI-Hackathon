@@ -16,6 +16,7 @@ from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from app.agents import AGENT_CLASSES, DocumentTypeAgent, RagService
+from app.core.logging import crash_report
 from app.core.settings import Settings, get_settings
 from app.models.schemas import (
     AgentRunResult,
@@ -128,8 +129,8 @@ class AgentOrchestrator:
                     status="timeout",
                 )
             # Surface as telemetry, do not crash the whole audit.
-            except Exception:
-                logger.exception("agent crashed agent_id=%s", agent.agent_id)
+            except Exception as exc:
+                logger.error("agent crashed agent_id=%s: %s", agent.agent_id, crash_report(exc))
                 result = _synthetic_failure(
                     agent_cls=cls,
                     settings=self._settings,
@@ -192,11 +193,7 @@ class AgentOrchestrator:
                 ),
             )
             logger.error("audit failed task_id=%s — all agents errored or timed out", task_id)
-            _dump_report_to_disk(
-                report=report,
-                target_dir=self._settings.audit_report_dir,
-                audit_status=AuditStatus.FAILED,
-            )
+            self._save_report(report, AuditStatus.FAILED)
             return
 
         self._tasks.finish(state, stage="done", report=report)
@@ -217,11 +214,15 @@ class AgentOrchestrator:
             len(report.missing_elements),
             per_agent_summary,
         )
-        if self._tasks.get(task_id) is not None:  # Not deleted while it was running.
+        self._save_report(report, AuditStatus.COMPLETED)
+
+    def _save_report(self, report: AuditReport, audit_status: AuditStatus) -> None:
+        """Write the report to disk, unless its session was deleted during the audit."""
+        if self._tasks.get(report.audit_task_id) is not None:
             _dump_report_to_disk(
                 report=report,
                 target_dir=self._settings.audit_report_dir,
-                audit_status=AuditStatus.COMPLETED,
+                audit_status=audit_status,
             )
 
 

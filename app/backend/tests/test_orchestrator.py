@@ -165,6 +165,28 @@ async def test_all_agents_fail_yields_failed_audit(
 
 
 @pytest.mark.asyncio
+async def test_no_report_is_written_after_the_session_was_deleted(
+    monkeypatch, tmp_path, fake_rag: FakeRagService
+) -> None:
+    from app.agents import AGENT_CLASSES
+
+    settings = _settings().model_copy(update={"audit_report_dir": tmp_path})
+    orch = AgentOrchestrator(rag=fake_rag, settings=settings)  # type: ignore[arg-type]
+    session_id = uuid4()
+
+    async def _crash_after_deletion(self, _session_id):
+        orch.tasks.forget_session(session_id)
+        raise RuntimeError("boom")
+
+    for cls in AGENT_CLASSES:
+        _patch_agent_run(monkeypatch, cls, _crash_after_deletion)
+
+    await orch.run_pipeline(await orch.register_task(session_id))
+
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.asyncio
 async def test_factory_returns_real_orchestrator_when_flag_on(
     monkeypatch, fake_rag: FakeRagService
 ) -> None:

@@ -11,7 +11,7 @@ Multi-agent system analyzing Master File, Local File, contracts, invoices, and b
 
 ## Tech Stack
 - **Framework:** Python FastAPI (async)
-- **Document parsing:** pypdf + python-docx; LlamaParse optional later
+- **Document parsing:** pypdf + lxml; LlamaParse optional later
 - **Vector DB:** ChromaDB (local file-based) through the shared Chroma client factory
 - **Embedding:** `paraphrase-multilingual-MiniLM-L12-v2` for uploaded-document and legal-knowledge retrieval
 - **LLM:** Mock audit service is the safe local default; Claude-backed agents are opt-in with `NECTAR_USE_REAL_AGENTS=true` and a non-empty Anthropic key
@@ -43,10 +43,10 @@ These JSON rulesets MUST be used as the single source of truth for classificatio
 - **CORS:** Explicit origin allowlist from settings; wildcard origins disallowed.
 - **Error responses:** 500 errors must never expose internal exception class names or stack traces in API responses.
 - **Rate limiting:** Protect upload (5/minute), ingest (3/minute), audit-start (2/minute), and retrieval (60/minute) endpoints via slowapi. The 429 response uses the standard envelope (`RATE_LIMITED`) and `Retry-After`.
-- **Session TTL:** Session files live in memory and their vectors in ChromaDB for 24 hours. `services/retention.py` purges both, and the audit reports held in memory, at startup and every 15 minutes; `DELETE /documents/{session_id}` removes them at once, after any running ingest of that session. Files share a memory budget (`NECTAR_MAX_SESSION_STORE_BYTES`); uploads that do not fit are refused with 507 and never push out another session. Report files in `NECTAR_AUDIT_REPORT_DIR` are not purged.
+- **Session TTL:** Session files live in memory and their vectors in ChromaDB for 24 hours after the last upload. `services/store_cleanup.py` then wipes the deleted text and vectors from the ChromaDB files, because Chroma only unlinks them. `services/retention.py` purges both, and the audit reports held in memory, at startup and every 15 minutes; `DELETE /documents/{session_id}` removes them at once, after any running ingest of that session. Files share a memory budget (`NECTAR_MAX_SESSION_STORE_BYTES`); uploads that do not fit are refused with 507 and never push out another session. Report files in `NECTAR_AUDIT_REPORT_DIR` are not purged.
 - **Upload validation:** `services/upload_validation.py` sanitizes names and checks the real content (PDF signature, DOCX structure, decompression limits). Defaults: 50 MB per file, 10 files, 250 MB per request, enforced on streamed bodies too. A rejected batch stores nothing, and a file that cannot be read leaves its earlier version in place.
-- **Isolated parsing:** `services/isolated_parser.py` extracts text in a child process without credentials, killed after `NECTAR_PARSE_TIMEOUT_S` (120 s). Never parse an upload inside the server process.
-- **Security headers:** `core/http_security.py` sets `nosniff`, `DENY` framing, `no-referrer`, and `no-store` on every response. Validation errors never echo the rejected input.
+- **Isolated parsing:** `services/isolated_parser.py` extracts text in a child process without credentials, killed when the files of one request have used `NECTAR_PARSE_TIMEOUT_S` (120 s) together. A request is also limited to 2,000,000 characters of text, because indexing cannot be interrupted. Never parse an upload inside the server process.
+- **Security headers:** `core/http_security.py` sets `nosniff`, `DENY` framing, `no-referrer`, and `no-store` on every response (legal-source files are public and may be cached). Validation errors never echo the rejected input.
 - **Path traversal:** `load_from_datasets()` only compares the requested name with files that exist under `datasets/`; it never builds a path from user input.
 - **Prompt injection:** Retrieved text is untrusted: it reaches the model inside `<untrusted_text>` blocks that it cannot close, file names included, and a model quote is kept only when it occurs verbatim in the cited chunk. The dispatcher enforces the 500-character query limit and the result cap itself; the tool schema is only a hint.
 - **SSRF hardening:** `verify_tax_number()` accepts only `[A-Z]{2}` country codes and `[A-Z0-9+*]{2,14}` VAT numbers before building the VIES URL.

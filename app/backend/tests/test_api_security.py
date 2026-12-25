@@ -202,7 +202,9 @@ def test_failed_replacement_keeps_the_earlier_version(client, monkeypatch) -> No
     monkeypatch.setattr(documents, "ingest_batch", failing_ingest)
     assert _ingest(client, session_id, ("a.pdf", b"%PDF-1.7 broken")).json()["data"]["failed"] == 1
 
-    assert client.get(f"/api/v1/documents/{session_id}/file/a.pdf").content == _PDF
+    kept = client.get(f"/api/v1/documents/{session_id}/file/a.pdf")
+    assert kept.content == _PDF
+    assert kept.headers["cache-control"] == "no-store"
 
 
 def test_full_storage_refuses_the_whole_batch(client, monkeypatch) -> None:

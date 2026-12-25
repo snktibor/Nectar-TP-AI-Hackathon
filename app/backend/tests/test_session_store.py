@@ -74,3 +74,15 @@ def test_delete_forgets_records_and_files() -> None:
     assert store.delete(session_id) == 1
     assert store.delete(session_id) == 0
     assert store.payload(session_id, "a.pdf") is None
+
+
+def test_lifetime_starts_again_with_every_upload() -> None:
+    store = SessionStore(max_total_bytes=10, ttl=timedelta(hours=1))
+    session_id = uuid4()
+    store.add_payload(session_id, "a.pdf", b"x")
+    store._sessions[session_id].last_upload -= timedelta(minutes=59)
+
+    store.add_payload(session_id, "b.pdf", b"y")
+    store._sessions[session_id].last_upload -= timedelta(minutes=30)
+
+    assert store.payload(session_id, "a.pdf") == b"x"

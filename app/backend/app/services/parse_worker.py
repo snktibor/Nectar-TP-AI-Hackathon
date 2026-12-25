@@ -27,7 +27,7 @@ def main() -> None:
     _limit_memory()
     parsed = parse_document(f"upload{sys.argv[1]}", sys.stdin.buffer.read())
     pages = [(page.page_number, page.text) for page in parsed.pages]
-    # ASCII-only JSON, because extracted text can contain lone surrogates.
+    # The default ASCII-only JSON does not depend on the encoding of stdout.
     sys.stdout.write(json.dumps({"pages": pages, "error": parsed.error}))
 
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import random
+import subprocess
+import sys
 import time
 import zipfile
 
@@ -14,7 +17,7 @@ from app.core.settings import get_settings
 from app.services import document_parser, isolated_parser
 from app.services.chunker import chunk_document
 from app.services.document_parser import PageContent, parse_document
-from app.services.isolated_parser import parse_isolated
+from app.services.isolated_parser import parse_batch
 
 
 def _docx() -> bytes:
@@ -49,7 +52,7 @@ def test_parser_errors_do_not_leak_internals() -> None:
 
 
 def test_extraction_stops_at_the_character_limit(monkeypatch) -> None:
-    monkeypatch.setattr(document_parser, "_MAX_TOTAL_CHARACTERS", 10)
+    monkeypatch.setattr(document_parser, "MAX_TOTAL_CHARACTERS", 10)
 
     assert parse_document("a.docx", _docx()).error == document_parser.TOO_LARGE_MESSAGE
 
@@ -118,18 +121,50 @@ def test_merged_cells_are_read_once_and_quickly() -> None:
 
 @pytest.mark.asyncio
 async def test_isolated_parser_returns_the_same_result() -> None:
-    assert await parse_isolated("szamla.docx", _docx()) == parse_document("szamla.docx", _docx())
-    broken = await parse_isolated("x.pdf", b"%PDF-1.7 broken")
+    parsed, broken = await parse_batch([("szamla.docx", _docx()), ("x.pdf", b"%PDF-1.7 broken")])
+
+    assert parsed == parse_document("szamla.docx", _docx())
     assert broken.error == document_parser.UNREADABLE_MESSAGE
 
 
 @pytest.mark.asyncio
-async def test_isolated_parser_is_killed_when_time_is_up(monkeypatch) -> None:
-    monkeypatch.setattr(get_settings(), "parse_timeout_s", 0.01)
+async def test_hanging_parser_is_killed_and_the_request_budget_ends(monkeypatch, tmp_path) -> None:
+    survived = tmp_path / "survived"
+    script = f"import time, pathlib; time.sleep(3); pathlib.Path({str(survived)!r}).touch()"
+    run, started = subprocess.run, []
 
-    parsed = await parse_isolated("szamla.docx", _docx())
+    def run_hanging_child(_command, **options):
+        started.append(options["timeout"])
+        return run([sys.executable, "-c", script], **options)
 
-    assert parsed.error == document_parser.TOO_LARGE_MESSAGE
+    monkeypatch.setattr(isolated_parser.subprocess, "run", run_hanging_child)
+    monkeypatch.setattr(get_settings(), "parse_timeout_s", 1.0)
+
+    parsed = await parse_batch([(f"{index}.docx", b"") for index in range(6)])
+
+    assert [document.error for document in parsed] == [document_parser.TOO_LARGE_MESSAGE] * 6
+    assert len(started) == isolated_parser._MAX_PARALLEL_PARSERS
+    await asyncio.sleep(3)
+    assert not survived.exists()
+
+
+def test_broken_surrogates_are_replaced() -> None:
+    pages = document_parser._within_limits(iter([PageContent(1, "a\ud800b \ud83d\ude00")]))
+
+    assert pages == [PageContent(1, "a\ufffdb \U0001f600")]
+
+
+def test_only_the_main_docx_part_is_read() -> None:
+    source, target = io.BytesIO(_docx()), io.BytesIO()
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, "w") as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name == "_rels/.rels":
+                data = data.replace(b"word/document.xml", b"word/media/hidden.bin")
+            new.writestr(name, data)
+        new.writestr("word/media/hidden.bin", old.read("word/document.xml").replace(b"HIG", b"XXX"))
+
+    assert "HIG-2024-04" in parse_document("a.docx", target.getvalue()).pages[0].text
 
 
 def test_parser_process_gets_no_credentials(monkeypatch) -> None:

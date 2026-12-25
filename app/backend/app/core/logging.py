@@ -16,6 +16,7 @@ Output sinks
 from __future__ import annotations
 
 import logging
+import traceback
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
@@ -62,7 +63,6 @@ class _AutoFlushFileHandler(logging.FileHandler):
                 self.stream.flush()
 
 _REDACTED_PLACEHOLDER: Final[str] = "<redacted>"
-_FACTORY_INSTALLED_FLAG: Final[str] = "_nectar_redact_installed"
 
 
 def _mask(value: object) -> str:
@@ -83,51 +83,12 @@ def _scrub_args(args: object, keys: frozenset[str]) -> object:
     return args
 
 
-# Standard LogRecord attributes — never redact these even if they happen to
-# match a key (e.g. "message" is the formatted log line itself).
-_LOGRECORD_BUILTIN_KEYS: Final[frozenset[str]] = frozenset(
-    {
-        "name",
-        "msg",
-        "args",
-        "levelname",
-        "levelno",
-        "pathname",
-        "filename",
-        "module",
-        "exc_info",
-        "exc_text",
-        "stack_info",
-        "lineno",
-        "funcName",
-        "created",
-        "msecs",
-        "relativeCreated",
-        "thread",
-        "threadName",
-        "processName",
-        "process",
-        "message",
-        "asctime",
-    }
-)
+def crash_report(exc: BaseException) -> str:
+    """Describe an unexpected error by type and stack only.
 
-
-class RedactingFilter(logging.Filter):
-    """Standalone Filter form — kept for direct use against record dicts."""
-
-    def __init__(self, redact_keys: tuple[str, ...]) -> None:
-        super().__init__()
-        self._keys = frozenset(k.lower() for k in redact_keys)
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        record.args = _scrub_args(record.args, self._keys)  # type: ignore[assignment]
-        for key in list(record.__dict__.keys()):
-            if key in _LOGRECORD_BUILTIN_KEYS:
-                continue
-            if key.lower() in self._keys:
-                record.__dict__[key] = _mask(record.__dict__[key])
-        return True
+    The message is left out because it can quote document content.
+    """
+    return f"{type(exc).__name__}\n{''.join(traceback.format_tb(exc.__traceback__))}"
 
 
 _MAKERECORD_PATCH_FLAG: Final[str] = "_nectar_makeRecord_patched"

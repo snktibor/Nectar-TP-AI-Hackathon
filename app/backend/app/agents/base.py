@@ -30,6 +30,7 @@ from app.agents.tools import (
     TOOL_SEARCH_CONTEXT,
     TOOL_VERIFY_TAX_NUMBER,
 )
+from app.core.logging import crash_report
 from app.core.settings import Settings, get_settings
 from app.models.schemas import (
     AgentRunResult,
@@ -340,8 +341,8 @@ class DocumentTypeAgent(ABC):
                 missing_elements=findings.missing,
                 status="ok",
             )
-        except Exception:  # Convert any unexpected error into telemetry.
-            logger.exception("agent crashed agent_id=%s", self.agent_id)
+        except Exception as exc:  # Convert any unexpected error into telemetry.
+            logger.error("agent crashed agent_id=%s: %s", self.agent_id, crash_report(exc))
             return self._error_result(
                 started_at=started_at,
                 code="AGENT_EXCEPTION",
@@ -584,7 +585,7 @@ class DocumentTypeAgent(ABC):
             else None
         )
         if isinstance(legal_refs_raw, list):
-            legal_references = [str(r) for r in legal_refs_raw if isinstance(r, str) and r.strip()]
+            legal_references = [r[:300] for r in legal_refs_raw if isinstance(r, str) and r.strip()]
         else:
             legal_references = []
         # Default: a human MUST review unless the agent explicitly asserts it can

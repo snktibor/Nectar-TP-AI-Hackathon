@@ -1,5 +1,8 @@
 -r requirements.txt
 mypy==2.5.0
 pip-audit==2.10.1
+pytest==9.2.0
+pytest-asyncio==1.5.0
 pytest-xdist==3.9.0
+python-docx==1.2.0
 ruff==0.17.8
