@@ -263,6 +263,20 @@ def test_deleting_a_session_drops_its_audit(client) -> None:
     assert service.tasks.get(task_id) is None
 
 
+def test_a_failed_deletion_still_drops_the_audit(client, monkeypatch) -> None:
+    forgotten = []
+
+    def fail(_session_id) -> int:
+        raise OSError
+
+    monkeypatch.setattr(documents, "forget_session_audits", forgotten.append)
+    monkeypatch.setattr(documents, "delete_session_documents", fail)
+    session_id = uuid4()
+
+    assert client.delete(f"/api/v1/documents/{session_id}").status_code == 500
+    assert forgotten == [session_id]
+
+
 def test_unsatisfiable_range_reports_the_file_size(client) -> None:
     session_id = uuid4()
     _ingest(client, session_id, ("a.pdf", _PDF))

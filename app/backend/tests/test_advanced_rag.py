@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from uuid import uuid4
 
 import pytest
@@ -9,8 +10,24 @@ import pytest
 from app.models.schemas import DocumentType
 from app.services import vector_store
 from app.services.chunker import chunk_document
-from app.services.knowledge_graph import KnowledgeTriple, LightweightKnowledgeGraph
+from app.services.knowledge_graph import (
+    KnowledgeTriple,
+    LightweightKnowledgeGraph,
+    RuleBasedKnowledgeTripleExtractor,
+)
 from app.services.rag_service import RagChunk, RagService, SemanticRouter
+
+
+def test_long_runs_of_letters_do_not_block_the_extraction() -> None:
+    extractor = RuleBasedKnowledgeTripleExtractor()
+    started = time.monotonic()
+
+    for text in ("A" * 100_000, "Aa" * 50_000, "A-" * 50_000, "A " * 50_000):
+        extractor.extract(text, "contract")
+    assert time.monotonic() - started < 5
+
+    [triple] = extractor.extract("HIG Services is owned by HIG Group.", "contract")
+    assert triple == KnowledgeTriple("HIG Services", "owned_by", "HIG Group")
 
 
 def test_chunker_extracts_knowledge_triples() -> None:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
@@ -213,6 +214,8 @@ class Settings(BaseSettings):
             return None
         if isinstance(value, str):
             normalized = value.strip()
+            if re.fullmatch(normalized, "https://any-other-site.example"):
+                raise ValueError("the pattern accepts every origin")
             return normalized or None
         raise TypeError("cors_allow_origin_regex must be a string or None")
 

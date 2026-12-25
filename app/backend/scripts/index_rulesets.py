@@ -34,7 +34,7 @@ from app.services.legal_source_catalog import (
     validate_source_files,
 )
 from app.services.rag_service import LEGAL_COLLECTION
-from app.services.store_cleanup import erase_deleted_data
+from app.services.store_cleanup import erase_deleted_data, mark_deleted_data
 
 
 def _extract_pages(pdf_path: Path) -> list[tuple[int, str]]:
@@ -171,6 +171,8 @@ def main() -> None:
             documents=documents[i:i + batch_size],
             metadatas=metadatas[i:i + batch_size],
         )
+    mark_deleted_data()
+    erase_deleted_data(legal_path)
     print(f"Done. Legal knowledge base ready at: {legal_path}")
 
 

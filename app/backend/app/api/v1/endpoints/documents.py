@@ -150,15 +150,16 @@ async def list_documents(session_id: UUID) -> ApiResponse[DocumentListResponse]:
     "/{session_id}",
     summary="Delete the files, records and vectors of a session.",
 )
-async def delete_session(session_id: UUID) -> ApiResponse[SessionDeleteResponse]:
+@limiter.limit("30/minute")
+async def delete_session(request: Request, session_id: UUID) -> ApiResponse[SessionDeleteResponse]:
     """Remove a session. Deleting an unknown session is a no-op.
 
     A running ingest finishes first, so that it cannot store anything afterwards.
     """
     async with session_store.session_lock(session_id):
         stored = session_store.delete(session_id)
+        forget_session_audits(session_id)
         indexed = await asyncio.to_thread(delete_session_documents, session_id)
-    forget_session_audits(session_id)
     logger.info(
         "session deleted session_id=%s records=%d collections=%d", session_id, stored, indexed
     )

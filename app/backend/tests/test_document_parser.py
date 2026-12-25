@@ -219,7 +219,7 @@ _TEXT_BOX = (
         (_p(_r("előtte") + _TEXT_BOX + _r("utána")), "előtte\nkeret\nutána"),
         (f"<w:tbl><w:tr><w:tc>{_p(_r('x') + _TEXT_BOX)}</w:tc></w:tr></w:tbl>", "x keret"),
         (_p(f"<w:moveFrom>{_r('régi')}</w:moveFrom><w:moveTo>{_r('új')}</w:moveTo>"), "új"),
-        (_p(f"<w:ins>{_r('beszúrt')}</w:ins><w:del><w:r><w:delText>x</w:delText></w:r></w:del>"),
+        (_p(f"<w:ins>{_r('beszúrt')}</w:ins><w:del><w:r><w:noBreakHyphen/><w:delText>x</w:delText></w:r></w:del>"),
          "beszúrt"),
     ],
 )

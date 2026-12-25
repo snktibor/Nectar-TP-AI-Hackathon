@@ -143,3 +143,25 @@ def test_cors_wildcard_is_refused(monkeypatch, value: str) -> None:
 
     with pytest.raises(ValidationError):
         Settings()
+
+
+@pytest.mark.parametrize("value", [".*", "^https?://.+$"])
+def test_cors_pattern_for_every_origin_is_refused(monkeypatch, value: str) -> None:
+    monkeypatch.setenv("NECTAR_CORS_ALLOW_ORIGIN_REGEX", value)
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_access_log_hides_search_texts(settings, caplog) -> None:
+    configure_logging(settings)
+    access_log = logging.getLogger("uvicorn.access")
+    with caplog.at_level(logging.INFO):
+        access_log.info(
+            '%s - "%s %s HTTP/%s" %d', "127.0.0.1", "GET", "/rag/x?q=TITKOS", "1.1", 200
+        )
+        logging.getLogger("httpx").info("GET https://ec.europa.eu/vat/HU12345678")
+
+    assert '"GET /rag/x HTTP/1.1" 200' in caplog.text
+    assert "TITKOS" not in caplog.text
+    assert "HU12345678" not in caplog.text

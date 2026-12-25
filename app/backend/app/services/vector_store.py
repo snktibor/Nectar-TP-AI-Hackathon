@@ -34,7 +34,11 @@ from app.services.knowledge_graph import (
     knowledge_graph,
     serialize_knowledge_triples,
 )
-from app.services.store_cleanup import erase_deleted_data, mark_deleted_data
+from app.services.store_cleanup import (
+    blank_unused_index_space,
+    erase_deleted_data,
+    mark_deleted_data,
+)
 from app.services.text_utils import strip_accents
 
 logger = logging.getLogger(__name__)
@@ -143,6 +147,7 @@ def store_chunks(
         )
         try:
             _add_chunks(collection, session_id, document_id, chunks)
+            blank_unused_index_space(get_settings().chroma_path, collection.id)
         except Exception:
             _delete_collection(client, collection)
             raise

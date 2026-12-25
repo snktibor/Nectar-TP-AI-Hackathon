@@ -42,6 +42,18 @@ def rebind_external_loggers() -> None:
         ext.propagate = True
         for h in list(ext.handlers):
             ext.removeHandler(h)
+    logging.getLogger("uvicorn.access").addFilter(_hide_query_string)
+    # Its request lines contain full URLs, for example with the tax number of a partner.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def _hide_query_string(record: logging.LogRecord) -> bool:
+    """Remove the query string from an access line, because searches quote documents."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(
+            arg.partition("?")[0] if isinstance(arg, str) else arg for arg in record.args
+        )
+    return True
 
 
 class _AutoFlushFileHandler(logging.FileHandler):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from datetime import timedelta
 from threading import Thread
 from uuid import UUID, uuid4
@@ -12,7 +13,7 @@ from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 from app.core.settings import get_settings
 from app.services import store_cleanup, vector_store
 from app.services.chroma_client import create_persistent_chroma_client
-from app.services.chunker import chunk_document
+from app.services.chunker import TextChunk, chunk_document
 
 # The full-text index stores groups of three characters. "жqx" occurs nowhere else.
 _MARKER = "TITKOS-ADAT-4711 жqx"
@@ -80,6 +81,43 @@ def test_vectors_of_deleted_documents_are_erased(store) -> None:
     # Windows keeps the emptied files until ChromaDB closes them.
     left = [path for path in store.rglob("*") if path.is_file() and path.stat().st_size]
     assert {path.name for path in left} == {"chroma.sqlite3", "notes.txt"}
+
+
+@pytest.mark.parametrize("chunk_count", [1, 2, 3, 40, 101])
+def test_vector_files_hold_no_memory_of_other_documents(store, chunk_count: int) -> None:
+    chunks = [
+        TextChunk(chunk_id=f"{index}", text=f"szöveg {index}", file_name="a.pdf",
+                  doc_type="contract", chapter_or_page="page_1", chunk_index=index,
+                  char_start=0, char_end=8)
+        for index in range(chunk_count)
+    ]
+    # ChromaDB reuses freed memory, so the leftovers only show up after earlier work.
+    _store(uuid4(), _MARKER)
+    document_id = uuid4()
+    vector_store.store_chunks(
+        uuid4(), document_id, chunks, filename="a.pdf", doc_type="contract"
+    )
+
+    headers = list(store.glob("*/header.bin"))
+    assert len(headers) == 2
+    for header in headers:
+        _, _, used, size = struct.unpack_from("<4Q", header.read_bytes(), 4)
+        assert not any((header.parent / "data_level0.bin").read_bytes()[used * size :])
+        assert not any((header.parent / "length.bin").read_bytes()[used * 4 :])
+    collection = create_persistent_chroma_client().get_collection(
+        vector_store.document_collection_name(document_id),
+        embedding_function=_ConstantEmbedding(),
+    )
+    wanted = min(chunk_count, 10)
+    assert len(vector_store._dense_hits(collection, "szöveg", wanted)) == wanted
+
+
+def test_unknown_vector_file_format_is_reported(tmp_path) -> None:
+    (tmp_path / "header.bin").write_bytes(bytes(4) + struct.pack("<4Q", 0, 1, 5, 16))
+    (tmp_path / "data_level0.bin").write_bytes(b"x")
+
+    with pytest.raises(RuntimeError, match="unknown format"):
+        store_cleanup._blank_unused_space(tmp_path)
 
 
 def test_a_locked_vector_folder_does_not_keep_the_others(store, monkeypatch) -> None:

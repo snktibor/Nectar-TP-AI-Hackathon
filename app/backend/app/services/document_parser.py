@@ -40,11 +40,12 @@ _SIGNS = {
 _WRAPPERS = frozenset(
     f"{_W}{name}" for name in ("sdt", "sdtContent", "customXml", "ins", "moveTo")
 )
-# Paragraph properties (tab stops), the old place of moved text, and the second copy
-# of a text box for old programs.
+# Paragraph properties (tab stops), deleted text, the old place of moved text, and the
+# second copy of a text box for old programs.
 _SKIPPED = frozenset(
     {
         f"{_W}pPr",
+        f"{_W}del",
         f"{_W}moveFrom",
         "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback",
     }
