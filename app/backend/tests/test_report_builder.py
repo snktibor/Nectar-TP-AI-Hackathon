@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.models.schemas import (
@@ -19,7 +19,7 @@ def test_build_enterprise_report_payload_computes_expected_sections() -> None:
     report = AuditReport(
         audit_task_id=uuid4(),
         session_id=uuid4(),
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
         consistency_errors=[
             ConsistencyError(
                 description="Licencdij osszeg elteres a szerzodes es a Local File kozott.",

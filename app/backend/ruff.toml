@@ -1,0 +1,21 @@
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF", "S", "SIM", "C4", "PL", "RET"]
+ignore = [
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", # Size limits: judged in review instead.
+    "PLR2004", # Magic values: too noisy for scoring weights and page counts.
+    "PLC0415", # Lazy imports keep the heavy Chroma and Torch stack out of light code paths.
+    "UP042", # StrEnum would change str() of values that are already part of the API.
+    "S101", # Inline asserts are part of the project's defensive style (CLAUDE.md).
+    "RUF001", "RUF002", "RUF003", # Hungarian text and typographic characters are intended.
+]
+
+[lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.File", "fastapi.Form"]
+
+[lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "E402"]
+"scripts/**" = ["E402", "E501"]
+"app/services/mock_agent_service.py" = ["E501"] # Long Hungarian sample findings.

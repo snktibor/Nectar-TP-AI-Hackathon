@@ -225,6 +225,11 @@ def _searchable_text(finding: dict[str, Any]) -> str:
     return _normalise(" ".join(parts))
 
 
+def _compact(text: str) -> str:
+    """Drop case and separators, so "LocalFile" also matches "hig_local_file"."""
+    return "".join(char for char in text.casefold() if char.isalnum())
+
+
 def _filenames_in_finding(finding: dict[str, Any]) -> list[str]:
     """Every filename referenced by this finding (locations + citations)."""
     names: list[str] = []
@@ -249,8 +254,8 @@ def _matches(finding: dict[str, Any], m: Matcher) -> bool:
     searchable text.  Kind mismatch is permitted but logged as a soft warning
     by the caller.
     """
-    files = " ".join(_filenames_in_finding(finding)).lower()
-    if m.filename_hint.lower() not in files:
+    files = _compact(" ".join(_filenames_in_finding(finding)))
+    if _compact(m.filename_hint) not in files:
         return False
     text = _searchable_text(finding)
     return any(_normalise(kw) in text for kw in m.keywords_any)

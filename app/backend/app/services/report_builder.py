@@ -8,6 +8,7 @@ Computes the dynamic data blocks used by the extended 20+ page report template:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -103,33 +104,33 @@ def _collect_finding_records(report: AuditReport) -> list[_FindingRecord]:
             )
         )
 
-    for finding in report.benchmark_risks:
-        description = finding.rationale.strip() or finding.metric
+    for risk in report.benchmark_risks:
+        description = risk.rationale.strip() or risk.metric
         records.append(
             _FindingRecord(
-                finding_id=str(finding.risk_id),
+                finding_id=str(risk.risk_id),
                 finding_ref="#0",
                 source_type="benchmark",
-                severity=finding.severity,
+                severity=risk.severity,
                 title=_title_from_text(description),
                 description=description,
-                transaction_type=_detect_transaction_type(f"{finding.metric} {description}"),
+                transaction_type=_detect_transaction_type(f"{risk.metric} {description}"),
                 recommendation=_recommendation_for("benchmark", description),
             )
         )
 
-    for finding in report.missing_elements:
-        description = finding.description.strip()
+    for element in report.missing_elements:
+        description = element.description.strip()
         records.append(
             _FindingRecord(
-                finding_id=str(finding.element_id),
+                finding_id=str(element.element_id),
                 finding_ref="#0",
                 source_type="completeness",
-                severity=finding.severity,
+                severity=element.severity,
                 title=_title_from_text(description),
                 description=description,
                 transaction_type=_detect_transaction_type(
-                    f"{finding.expected_in} {finding.required_by} {description}"
+                    f"{element.expected_in} {element.required_by} {description}"
                 ),
                 recommendation=_recommendation_for("completeness", description),
             )
@@ -245,10 +246,10 @@ def _build_financial_estimate(
         + low * 400_000
     )
 
-    estimated_tax_shortfall_huf = int(round(direct_adjustment_huf * 0.09))
-    default_penalty_huf = int(round(estimated_tax_shortfall_huf * 0.50))
-    bad_faith_penalty_huf = int(round(estimated_tax_shortfall_huf * 2.0))
-    delay_interest_huf = int(round(estimated_tax_shortfall_huf * 0.13 * 3.0))
+    estimated_tax_shortfall_huf = round(direct_adjustment_huf * 0.09)
+    default_penalty_huf = round(estimated_tax_shortfall_huf * 0.50)
+    bad_faith_penalty_huf = round(estimated_tax_shortfall_huf * 2.0)
+    delay_interest_huf = round(estimated_tax_shortfall_huf * 0.13 * 3.0)
     documentation_fine_huf = (
         (critical + high) * 1_250_000
         + medium * 500_000
@@ -403,10 +404,16 @@ def _title_from_text(text: str) -> str:
     return sentence[:107].rstrip() + "..."
 
 
+# "IP" as a word of its own, not inside words such as "tip", "ipar" or "típusú".
+_IP_ABBREVIATION = re.compile(r"\bip\b")
+
+
 def _detect_transaction_type(text: str) -> str:
     normalized = text.casefold()
 
-    if any(token in normalized for token in ("licenc", "royalty", "ip", "dempe")):
+    if _IP_ABBREVIATION.search(normalized) or any(
+        token in normalized for token in ("licenc", "royalty", "dempe")
+    ):
         return "Licencdíj (royalty)"
     if any(
         token in normalized
