@@ -131,11 +131,10 @@ def chunk_document(
 
         splits = _split_text(page_text, chunk_size, chunk_overlap)
 
-        local_offset = -1
+        local_offset = 0
         for split in splits:
-            # Every chunk is a literal slice of the page and starts after the previous one.
-            local_offset = page_text.find(split, local_offset + 1)
-            char_start = running_offset + max(local_offset, 0)
+            local_offset = _locate(page_text, split, local_offset, chunk_overlap)
+            char_start = running_offset + local_offset
 
             all_chunks.append(
                 TextChunk(
@@ -155,6 +154,19 @@ def chunk_document(
         running_offset += len(page_text)
 
     return all_chunks
+
+
+def _locate(page_text: str, chunk: str, previous: int, chunk_overlap: int) -> int:
+    """Find where a chunk starts. Chunks are literal slices in reading order.
+
+    Splitting an oversized part again can make a chunk start at, or slightly
+    before, the previous one, so the overlap is searched as well.
+    """
+    for start in (previous + 1, max(previous - chunk_overlap, 0), 0):
+        position = page_text.find(chunk, start)
+        if position >= 0:
+            return position
+    return previous
 
 
 def _extract_triples(

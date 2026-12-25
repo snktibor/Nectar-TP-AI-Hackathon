@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 from uuid import UUID
@@ -48,6 +48,9 @@ class AuditConfigurationError(RuntimeError):
 
 @runtime_checkable
 class AuditService(Protocol):
+    @property
+    def tasks(self) -> AuditTaskRegistry: ...
+
     async def register_task(self, session_id: UUID) -> UUID: ...
     async def get_task(self, task_id: UUID) -> AuditTaskState | None: ...
     async def run_pipeline(self, task_id: UUID) -> None: ...
@@ -92,6 +95,10 @@ class AgentOrchestrator:
 
     async def get_task(self, task_id: UUID) -> AuditTaskState | None:
         return self._tasks.get(task_id)
+
+    @property
+    def tasks(self) -> AuditTaskRegistry:
+        return self._tasks
 
     async def run_pipeline(self, task_id: UUID) -> None:
         state = self._tasks.start(task_id, progress=_DISPATCH_WEIGHT)
@@ -210,11 +217,12 @@ class AgentOrchestrator:
             len(report.missing_elements),
             per_agent_summary,
         )
-        _dump_report_to_disk(
-            report=report,
-            target_dir=self._settings.audit_report_dir,
-            audit_status=AuditStatus.COMPLETED,
-        )
+        if self._tasks.get(task_id) is not None:  # Not deleted while it was running.
+            _dump_report_to_disk(
+                report=report,
+                target_dir=self._settings.audit_report_dir,
+                audit_status=AuditStatus.COMPLETED,
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -366,3 +374,19 @@ def get_audit_service() -> AuditService:
     from app.services.mock_agent_service import mock_agent_service
 
     return mock_agent_service
+
+
+def forget_session_audits(session_id: UUID) -> int:
+    """Drop the in-memory audit tasks and reports of a session."""
+    try:
+        return get_audit_service().tasks.forget_session(session_id)
+    except AuditConfigurationError:  # No service was ever started, so nothing is held.
+        return 0
+
+
+def purge_expired_audits(max_age: timedelta) -> int:
+    """Drop in-memory audit tasks and reports older than ``max_age``."""
+    try:
+        return get_audit_service().tasks.purge_expired(max_age)
+    except AuditConfigurationError:
+        return 0

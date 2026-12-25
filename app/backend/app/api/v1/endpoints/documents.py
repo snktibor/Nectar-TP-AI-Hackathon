@@ -7,6 +7,8 @@ earlier when the client deletes the session.
 
 import asyncio
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -22,9 +24,11 @@ from app.models.schemas import (
     DocumentRecord,
     DocumentType,
     DocumentUploadResponse,
+    IngestedDocument,
     IngestResponse,
     SessionDeleteResponse,
 )
+from app.services.agent_orchestrator import forget_session_audits
 from app.services.dataset_files import load_from_datasets
 from app.services.file_response import build_file_response
 from app.services.ingest_pipeline import ingest_batch
@@ -74,12 +78,15 @@ async def _read_validated(file: UploadFile) -> tuple[str, bytes]:
     return filename, payload
 
 
-def _keep_payload(session_id: UUID, filename: str, payload: bytes) -> None:
+@contextmanager
+def _reserved_storage(size_bytes: int) -> Iterator[None]:
+    """Reserve room in the session store, or answer that it is full."""
     try:
-        session_store.add_payload(session_id, filename, payload)
+        with session_store.reserved(size_bytes):
+            yield
     except SessionStorageFullError as exc:
         raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
             detail={"code": "SESSION_STORAGE_FULL", "message": str(exc)},
         ) from exc
 
@@ -99,7 +106,8 @@ async def upload_document(
 ) -> ApiResponse[DocumentUploadResponse]:
     """Store one file under a category chosen by the client, without ingesting it."""
     filename, payload = await _read_validated(file)
-    _keep_payload(session_id, filename, payload)
+    with _reserved_storage(len(payload)):
+        session_store.add_payload(session_id, filename, payload)
 
     record = DocumentRecord(
         document_id=uuid4(),
@@ -143,9 +151,14 @@ async def list_documents(session_id: UUID) -> ApiResponse[DocumentListResponse]:
     summary="Delete the files, records and vectors of a session.",
 )
 async def delete_session(session_id: UUID) -> ApiResponse[SessionDeleteResponse]:
-    """Remove a session. Deleting an unknown session is a no-op."""
-    stored = session_store.delete(session_id)
-    indexed = await asyncio.to_thread(delete_session_documents, session_id)
+    """Remove a session. Deleting an unknown session is a no-op.
+
+    A running ingest finishes first, so that it cannot store anything afterwards.
+    """
+    async with session_store.session_lock(session_id):
+        stored = session_store.delete(session_id)
+        indexed = await asyncio.to_thread(delete_session_documents, session_id)
+    forget_session_audits(session_id)
     logger.info(
         "session deleted session_id=%s records=%d collections=%d", session_id, stored, indexed
     )
@@ -193,23 +206,11 @@ async def ingest_documents(
                 },
             )
         payloads[filename] = payload
-    for filename, payload in payloads.items():
-        _keep_payload(session_id, filename, payload)
-
-    results = await ingest_batch(session_id, list(payloads.items()))
-
-    succeeded = [document for document in results if document.status == "success"]
-    for document in succeeded:
-        session_store.add_record(
-            DocumentRecord(
-                document_id=document.document_id,
-                session_id=session_id,
-                document_type=_map_doc_type(document.detected_type),
-                filename=document.filename,
-                size_bytes=document.size_bytes,
-                uploaded_at=datetime.now(UTC),
-            )
-        )
+    with _reserved_storage(sum(map(len, payloads.values()))):
+        async with session_store.session_lock(session_id):
+            results = await ingest_batch(session_id, list(payloads.items()))
+            succeeded = [document for document in results if document.status == "success"]
+            _register(session_id, succeeded, payloads)
 
     response = IngestResponse(
         session_id=session_id,
@@ -253,6 +254,28 @@ async def download_document(
 
     media_type = _MEDIA_TYPES.get(file_extension(filename), "application/octet-stream")
     return build_file_response(payload, filename, media_type, range_header)
+
+
+def _register(
+    session_id: UUID, documents: list[IngestedDocument], payloads: dict[str, bytes]
+) -> None:
+    """Keep the files that were indexed.
+
+    A file that could not be read is not kept, so an earlier version of it stays
+    in place together with its record and vectors.
+    """
+    for document in documents:
+        session_store.add_payload(session_id, document.filename, payloads[document.filename])
+        session_store.add_record(
+            DocumentRecord(
+                document_id=document.document_id,
+                session_id=session_id,
+                document_type=_map_doc_type(document.detected_type),
+                filename=document.filename,
+                size_bytes=document.size_bytes,
+                uploaded_at=datetime.now(UTC),
+            )
+        )
 
 
 def _map_doc_type(detected: str) -> DocumentType:

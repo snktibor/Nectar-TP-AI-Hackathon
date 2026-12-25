@@ -6,9 +6,9 @@ operation is atomic without a lock.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from app.models.schemas import AuditReport, AuditStatus, ErrorDetail
@@ -99,6 +99,21 @@ class AuditTaskRegistry:
             state.progress = min(max_progress, state.progress + add_progress)
             state.stage = f"agent:{agent_id}:{agent_status}"
         state.updated_at = _now()
+
+    def forget_session(self, session_id: UUID) -> int:
+        """Drop the tasks and reports of a session, running ones included."""
+        return self._drop(lambda state: state.session_id == session_id)
+
+    def purge_expired(self, max_age: timedelta) -> int:
+        """Drop tasks that were not updated for ``max_age``."""
+        oldest_allowed = _now() - max_age
+        return self._drop(lambda state: state.updated_at < oldest_allowed)
+
+    def _drop(self, matches: Callable[[AuditTaskState], bool]) -> int:
+        dropped = [task_id for task_id, state in self._tasks.items() if matches(state)]
+        for task_id in dropped:
+            del self._tasks[task_id]
+        return len(dropped)
 
     def _drop_oldest_finished(self) -> None:
         surplus = len(self._tasks) - self._max_tasks + 1

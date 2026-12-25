@@ -42,26 +42,25 @@ def test_expired_sessions_are_gone_even_before_the_purge() -> None:
     assert store.purge_expired() == 0
 
 
-def test_oldest_session_is_evicted_when_the_budget_is_full() -> None:
-    store = SessionStore(max_total_bytes=10)
-    old, new = uuid4(), uuid4()
-    store.add_payload(old, "a.pdf", b"123456")
-    store.add_payload(new, "b.pdf", b"123456")
-
-    assert store.payload(old, "a.pdf") is None
-    assert store.payload(new, "b.pdf") == b"123456"
-
-
-def test_a_session_cannot_exceed_the_budget_alone() -> None:
+def test_a_full_store_refuses_new_files_and_keeps_live_sessions() -> None:
     store = SessionStore(max_total_bytes=10)
     session_id = uuid4()
-    store.add_payload(session_id, "a.pdf", b"123456")
+    with store.reserved(6):
+        store.add_payload(session_id, "a.pdf", b"123456")
 
-    with pytest.raises(SessionStorageFullError):
-        store.add_payload(session_id, "b.pdf", b"123456")
-    # Replacing the same file frees its old size first.
-    store.add_payload(session_id, "a.pdf", b"1234567890")
-    assert store.payload(session_id, "a.pdf") == b"1234567890"
+    with pytest.raises(SessionStorageFullError), store.reserved(6):
+        pytest.fail("the block must not run")
+
+    assert store.payload(session_id, "a.pdf") == b"123456"
+    with store.reserved(4):
+        pass
+
+
+def test_parallel_reservations_share_the_budget() -> None:
+    store = SessionStore(max_total_bytes=10)
+
+    with store.reserved(6), pytest.raises(SessionStorageFullError), store.reserved(6):
+        pytest.fail("the block must not run")
 
 
 def test_delete_forgets_records_and_files() -> None:

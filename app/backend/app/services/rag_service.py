@@ -271,7 +271,7 @@ class RagService:
 
     @cached_property
     def _router(self) -> SemanticRouter:
-        return SemanticRouter(embedding_function=self._embed)
+        return SemanticRouter(embedding_function=self._embed.embed_query)
 
     def warm_up(self) -> None:
         """Load everything a first query needs."""

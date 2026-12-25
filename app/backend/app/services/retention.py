@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from app.services.agent_orchestrator import purge_expired_audits
 from app.services.session_store import SESSION_TTL, SessionStore
 from app.services.vector_store import delete_expired_documents
 
@@ -21,12 +22,21 @@ async def run_retention_loop(session_store: SessionStore) -> None:
 
 
 async def purge_expired_data(session_store: SessionStore) -> None:
-    """Remove expired files from memory and expired vectors from ChromaDB."""
+    """Remove expired files and reports from memory and expired vectors from ChromaDB.
+
+    Report files in ``NECTAR_AUDIT_REPORT_DIR`` are the operator's archive and stay.
+    """
     sessions = session_store.purge_expired()
+    audits = purge_expired_audits(SESSION_TTL)
     try:
         collections = await asyncio.to_thread(delete_expired_documents, SESSION_TTL)
     except Exception as exc:
         logger.error("vector retention failed: error=%s", type(exc).__name__)
         return
-    if sessions or collections:
-        logger.info("expired data removed sessions=%d collections=%d", sessions, collections)
+    if sessions or audits or collections:
+        logger.info(
+            "expired data removed sessions=%d audits=%d collections=%d",
+            sessions,
+            audits,
+            collections,
+        )

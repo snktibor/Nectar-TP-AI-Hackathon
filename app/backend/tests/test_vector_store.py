@@ -6,6 +6,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from chromadb.errors import NotFoundError
 
 from app.services import vector_store
 from app.services.chroma_client import create_ephemeral_chroma_client
@@ -142,3 +143,37 @@ def test_keyword_index_is_built_once_per_collection(client, monkeypatch) -> None
 
     assert builds == 1
     assert first == second
+
+
+def test_text_of_a_collection_deleted_while_loading_is_not_kept(client) -> None:
+    session_id = uuid4()
+    document_id = _store(session_id, "Alpha Kft owned by Beta Holding")
+    collection = client.get_collection(
+        vector_store.document_collection_name(document_id), embedding_function=_LengthEmbedding()
+    )
+
+    class DeletedWhileLoading:
+        id = collection.id
+        metadata = collection.metadata
+        count = staticmethod(collection.count)
+
+        @staticmethod
+        def get(**kwargs):
+            content = collection.get(**kwargs)
+            vector_store.delete_session_documents(session_id)
+            return content
+
+    with pytest.raises(NotFoundError):
+        vector_store._load_corpus(DeletedWhileLoading(), 1, session_id)
+
+    assert vector_store._corpus_cache.get((str(collection.id), 1)) is None
+
+
+def test_deleting_twice_is_harmless(client) -> None:
+    document_id = _store(uuid4(), "one")
+    collection = client.get_collection(
+        vector_store.document_collection_name(document_id), embedding_function=_LengthEmbedding()
+    )
+
+    vector_store._delete_collection(client, collection)
+    vector_store._delete_collection(client, collection)

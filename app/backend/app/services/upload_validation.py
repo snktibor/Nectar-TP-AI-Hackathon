@@ -12,6 +12,7 @@ ACCEPTED_EXTENSIONS = (".pdf", ".docx")
 _MAX_FILENAME_LENGTH = 180
 _PDF_HEADER_WINDOW = 1024
 _MAX_DOCX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+_MAX_DOCX_XML_BYTES = 50 * 1024 * 1024  # Parsed into memory, unlike images.
 _MAX_DOCX_ENTRIES = 5_000
 _DOCX_MAIN_PART = "word/document.xml"
 # Characters that could break out of log lines, headers, prompts or paths.
@@ -84,5 +85,7 @@ def _is_safe_docx(payload: bytes) -> bool:
     return (
         len(entries) <= _MAX_DOCX_ENTRIES
         and sum(entry.file_size for entry in entries) <= _MAX_DOCX_UNCOMPRESSED_BYTES
+        and sum(entry.file_size for entry in entries if entry.filename.endswith((".xml", ".rels")))
+        <= _MAX_DOCX_XML_BYTES
         and any(entry.filename == _DOCX_MAIN_PART for entry in entries)
     )

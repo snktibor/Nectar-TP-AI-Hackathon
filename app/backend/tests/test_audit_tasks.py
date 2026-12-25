@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -69,3 +70,17 @@ async def test_mock_pipeline_failure_hides_the_exception(monkeypatch) -> None:
     assert state is not None and state.error is not None
     assert state.status == AuditStatus.FAILED
     assert "ZeroDivisionError" not in state.error.model_dump_json()
+
+
+def test_tasks_are_dropped_with_their_session_and_by_age() -> None:
+    registry = AuditTaskRegistry(["agent"])
+    session_id = uuid4()
+    running = registry.register(session_id)
+    registry.start(running, progress=5)
+    other = registry.register(uuid4())
+
+    assert registry.forget_session(session_id) == 1
+    assert registry.get(running) is None
+    assert registry.purge_expired(timedelta(hours=24)) == 0
+    assert registry.purge_expired(timedelta(seconds=-1)) == 1
+    assert registry.get(other) is None

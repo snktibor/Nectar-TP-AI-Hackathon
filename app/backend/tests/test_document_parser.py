@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import io
+import random
+import time
+import zipfile
 
+import pytest
 from docx import Document
 
-from app.services import document_parser
+from app.core.settings import get_settings
+from app.services import document_parser, isolated_parser
 from app.services.chunker import chunk_document
 from app.services.document_parser import PageContent, parse_document
+from app.services.isolated_parser import parse_isolated
 
 
 def _docx() -> bytes:
@@ -39,13 +45,13 @@ def test_docx_tables_are_part_of_the_text() -> None:
 def test_parser_errors_do_not_leak_internals() -> None:
     for name in ("broken.pdf", "broken.docx"):
         parsed = parse_document(name, b"%PDF-1.7 not really a document")
-        assert parsed.error == document_parser._UNREADABLE_MESSAGE
+        assert parsed.error == document_parser.UNREADABLE_MESSAGE
 
 
 def test_extraction_stops_at_the_character_limit(monkeypatch) -> None:
     monkeypatch.setattr(document_parser, "_MAX_TOTAL_CHARACTERS", 10)
 
-    assert parse_document("a.docx", _docx()).error == document_parser._TOO_LARGE_MESSAGE
+    assert parse_document("a.docx", _docx()).error == document_parser.TOO_LARGE_MESSAGE
 
 
 def test_chunk_offsets_point_at_the_chunk_text() -> None:
@@ -65,3 +71,68 @@ def test_long_paragraphs_are_split_even_when_blank_lines_exist() -> None:
     chunks = chunk_document([(1, text)], "a.pdf", "contract")
 
     assert max(len(chunk.text) for chunk in chunks) <= 1_202
+
+
+def test_offsets_stay_exact_when_oversized_paragraphs_are_split_again() -> None:
+    randomizer = random.Random(7)  # noqa: S311 - reproducible sample text
+    for _ in range(200):
+        text = "\n\n".join(
+            " ".join(f"szó{randomizer.randrange(5000)}" for _ in range(length))
+            for length in (randomizer.randrange(5, 260) for _ in range(4))
+        )
+        for chunk in chunk_document([(1, text)], "a.pdf", "contract"):
+            assert text[chunk.char_start : chunk.char_end] == chunk.text
+
+
+def _docx_with_body(xml: str) -> bytes:
+    source = io.BytesIO()
+    Document().save(source)
+    target = io.BytesIO()
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name == "word/document.xml":
+                data = data.replace(b"<w:body>", b"<w:body>" + xml.encode())
+            new.writestr(name, data)
+    return target.getvalue()
+
+
+def _cell(text: str, properties: str = "") -> str:
+    return f"<w:tc><w:tcPr>{properties}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"
+
+
+def test_merged_cells_are_read_once_and_quickly() -> None:
+    wide = "<w:tr>" + _cell("széles", '<w:gridSpan w:val="1000000000"/>') + "</w:tr>"
+    tall = "".join(
+        f"<w:tr>{_cell('csoport' if row == 0 else '', '<w:vMerge/>')}{_cell(f'sor {row}')}</w:tr>"
+        for row in range(3_000)
+    )
+
+    started = time.monotonic()
+    parsed = parse_document("a.docx", _docx_with_body(f"<w:tbl>{wide}{tall}</w:tbl>"))
+
+    assert time.monotonic() - started < 5
+    assert parsed.error is None
+    assert parsed.pages[0].text.startswith("széles\ncsoport | sor 0\n | sor 1\n")
+
+
+@pytest.mark.asyncio
+async def test_isolated_parser_returns_the_same_result() -> None:
+    assert await parse_isolated("szamla.docx", _docx()) == parse_document("szamla.docx", _docx())
+    broken = await parse_isolated("x.pdf", b"%PDF-1.7 broken")
+    assert broken.error == document_parser.UNREADABLE_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_isolated_parser_is_killed_when_time_is_up(monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "parse_timeout_s", 0.01)
+
+    parsed = await parse_isolated("szamla.docx", _docx())
+
+    assert parsed.error == document_parser.TOO_LARGE_MESSAGE
+
+
+def test_parser_process_gets_no_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("NECTAR_ANTHROPIC_API_KEY", "not-a-real-key")
+
+    assert "not-a-real-key" not in isolated_parser._child_environment().values()

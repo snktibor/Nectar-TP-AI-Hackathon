@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+import traceback
 from collections.abc import Callable
 
 from fastapi import HTTPException
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+logger = logging.getLogger(__name__)
 
 _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -35,6 +39,43 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self._app(scope, receive, send_with_headers)
+
+
+class UnhandledErrorMiddleware:
+    """Answer unexpected errors inside the middleware stack.
+
+    Starlette answers them outside of it, where the CORS and security headers
+    are missing and a browser reports a network failure instead of the error.
+    """
+
+    def __init__(self, app: ASGIApp, error_response: Callable[[], ASGIApp]) -> None:
+        self._app = app
+        self._error_response = error_response
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        started = False
+
+        async def tracked_send(message: Message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self._app(scope, receive, tracked_send)
+        except Exception as exc:
+            # Type and stack only: the message can quote document content.
+            logger.error(
+                "unhandled exception: %s\n%s",
+                type(exc).__name__,
+                "".join(traceback.format_tb(exc.__traceback__)),
+            )
+            if started:
+                raise
+            await self._error_response()(scope, receive, send)
 
 
 class BodySizeLimitMiddleware:

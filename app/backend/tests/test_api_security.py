@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,6 +14,8 @@ from app.core.rate_limiter import limiter
 from app.core.settings import get_settings
 from app.main import create_app
 from app.models.schemas import IngestedDocument
+from app.services import agent_orchestrator
+from app.services.mock_agent_service import MockAgentService
 from app.services.session_store import SessionStore
 
 _PDF = b"%PDF-1.7 test"
@@ -87,6 +91,7 @@ def test_unhandled_errors_are_sanitized(client, monkeypatch) -> None:
     response = _ingest(client, uuid4(), ("a.pdf", _PDF))
 
     assert response.status_code == 500
+    assert response.headers["x-frame-options"] == "DENY"
     assert response.json()["error"]["code"] == "INTERNAL_SERVER_ERROR"
     assert "secret" not in response.text
     assert "RuntimeError" not in response.text
@@ -173,3 +178,96 @@ def test_rag_query_length_is_bounded(client) -> None:
     response = client.get("/api/v1/rag/legal/query", params={"q": "a" * 501})
 
     assert response.status_code == 422
+
+
+def test_failed_replacement_keeps_the_earlier_version(client, monkeypatch) -> None:
+    session_id = uuid4()
+    assert _ingest(client, session_id, ("a.pdf", _PDF)).status_code == 200
+
+    async def failing_ingest(_session_id, files):
+        return [
+            IngestedDocument(
+                filename=name,
+                size_bytes=len(payload),
+                detected_type="unknown",
+                confidence=0.0,
+                page_count=0,
+                chunk_count=0,
+                status="failed",
+                error="unreadable",
+            )
+            for name, payload in files
+        ]
+
+    monkeypatch.setattr(documents, "ingest_batch", failing_ingest)
+    assert _ingest(client, session_id, ("a.pdf", b"%PDF-1.7 broken")).json()["data"]["failed"] == 1
+
+    assert client.get(f"/api/v1/documents/{session_id}/file/a.pdf").content == _PDF
+
+
+def test_full_storage_refuses_the_whole_batch(client, monkeypatch) -> None:
+    monkeypatch.setattr(documents, "session_store", SessionStore(max_total_bytes=20))
+    owner, other = uuid4(), uuid4()
+    assert _ingest(client, owner, ("a.pdf", _PDF)).status_code == 200
+
+    refused = _ingest(client, other, ("b.pdf", _PDF), ("c.pdf", _PDF))
+
+    assert refused.status_code == 507
+    assert refused.json()["error"]["code"] == "SESSION_STORAGE_FULL"
+    assert client.get(f"/api/v1/documents/{other}").json()["data"]["total"] == 0
+    assert client.get(f"/api/v1/documents/{owner}").json()["data"]["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_deletion_waits_for_a_running_ingest(client, monkeypatch) -> None:
+    session_id = uuid4()
+    parsing, deleted = asyncio.Event(), []
+
+    async def slow_ingest(_session_id, _files):
+        parsing.set()
+        await asyncio.sleep(0.1)
+        deleted.append("ingest finished")
+        return []
+
+    monkeypatch.setattr(documents, "ingest_batch", slow_ingest)
+    monkeypatch.setattr(
+        documents, "delete_session_documents", lambda _session_id: deleted.append("deleted") or 0
+    )
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        ingest = asyncio.create_task(
+            http.post(
+                "/api/v1/documents/ingest",
+                data={"session_id": str(session_id)},
+                files=[("files", ("a.pdf", _PDF))],
+            )
+        )
+        await parsing.wait()
+        await http.delete(f"/api/v1/documents/{session_id}")
+        assert (await ingest).status_code == 200
+
+    assert deleted == ["ingest finished", "deleted"]
+
+
+def test_deleting_a_session_drops_its_audit(client) -> None:
+    session_id = uuid4()
+    service = MockAgentService(total_seconds=0)
+    task_id = asyncio.run(service.register_task(session_id))
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(agent_orchestrator, "get_audit_service", lambda: service)
+        client.delete(f"/api/v1/documents/{session_id}")
+
+    assert service.tasks.get(task_id) is None
+
+
+def test_unsatisfiable_range_reports_the_file_size(client) -> None:
+    session_id = uuid4()
+    _ingest(client, session_id, ("a.pdf", _PDF))
+
+    response = client.get(
+        f"/api/v1/documents/{session_id}/file/a.pdf", headers={"Range": "bytes=9999-"}
+    )
+
+    assert response.status_code == 416
+    assert response.headers["content-range"] == f"bytes */{len(_PDF)}"

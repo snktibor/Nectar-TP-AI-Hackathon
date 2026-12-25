@@ -210,12 +210,17 @@ class Settings(BaseSettings):
         ge=1,
         description="Size limit of one upload or ingest request, all files together.",
     )
+    parse_timeout_s: float = Field(
+        default=120.0,
+        gt=0.0,
+        description="Time limit for extracting the text of one uploaded file.",
+    )
     max_session_store_bytes: int = Field(
         default=1024 * 1024 * 1024,
         ge=1,
         description=(
-            "Memory budget for the original files of all sessions. The oldest "
-            "sessions are dropped when a new upload would exceed it."
+            "Memory budget for the original files of all sessions. Uploads that "
+            "would exceed it are refused until older sessions expire."
         ),
     )
 

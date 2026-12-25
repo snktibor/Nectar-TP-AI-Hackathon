@@ -3,14 +3,19 @@
 The shape stays close to what an object-store or database backed version would
 expose, so the routing layer does not need to change. Sessions expire after a
 fixed time and the total size is capped, because the data is confidential and
-the process memory is finite.
+the process memory is finite. All methods run on the event loop, so none of them
+needs a lock; ``session_lock`` serializes the longer operations of one session.
 """
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from app.models.schemas import DocumentRecord
 
@@ -37,28 +42,42 @@ class SessionStore:
 
     def __init__(self, *, max_total_bytes: int, ttl: timedelta = SESSION_TTL) -> None:
         self._sessions: dict[UUID, _Session] = {}
+        self._locks: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()
         self._max_total_bytes = max_total_bytes
+        self._reserved_bytes = 0
         self._ttl = ttl
 
+    def session_lock(self, session_id: UUID) -> asyncio.Lock:
+        """Lock that keeps ingest and deletion of the same session apart."""
+        return self._locks.setdefault(session_id, asyncio.Lock())
+
+    @contextmanager
+    def reserved(self, incoming_bytes: int) -> Iterator[None]:
+        """Reserve room for files that are stored before the block ends.
+
+        Raises when they do not fit. Live sessions are never dropped to make
+        room, otherwise any client could push out the documents of everyone else.
+        """
+        self.purge_expired()
+        held = sum(session.size_bytes for session in self._sessions.values())
+        if held + self._reserved_bytes + incoming_bytes > self._max_total_bytes:
+            raise SessionStorageFullError("The document storage is full. Try again later.")
+        self._reserved_bytes += incoming_bytes
+        try:
+            yield
+        finally:
+            self._reserved_bytes -= incoming_bytes
+
     def add_payload(self, session_id: UUID, filename: str, payload: bytes) -> None:
-        """Keep the original bytes, evicting the oldest other sessions if needed."""
+        """Keep the original bytes. A file of the same name is replaced.
+
+        Call this inside ``reserved``, which enforces the memory budget.
+        """
         session = self._live_session(session_id)
-        already_held = 0 if session is None else (
-            session.size_bytes - len(session.payloads.get(filename, b""))
-        )
-        if already_held + len(payload) > self._max_total_bytes:
-            raise SessionStorageFullError("Session storage limit exceeded.")
         if session is None:
             session = _Session(created_at=datetime.now(UTC))
             self._sessions[session_id] = session
-
         session.payloads[filename] = payload
-        while self._total_bytes() > self._max_total_bytes:
-            oldest = min(
-                (sid for sid in self._sessions if sid != session_id),
-                key=lambda sid: self._sessions[sid].created_at,
-            )
-            del self._sessions[oldest]
 
     def add_record(self, record: DocumentRecord) -> None:
         """Register a document. A re-upload under the same name replaces the old one."""
@@ -97,6 +116,3 @@ class SessionStore:
 
     def _is_expired(self, session: _Session) -> bool:
         return datetime.now(UTC) - session.created_at > self._ttl
-
-    def _total_bytes(self) -> int:
-        return sum(session.size_bytes for session in self._sessions.values())

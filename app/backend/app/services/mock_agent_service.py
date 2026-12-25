@@ -78,6 +78,10 @@ class MockAgentService:
     async def get_task(self, task_id: UUID) -> AuditTaskState | None:
         return self._tasks.get(task_id)
 
+    @property
+    def tasks(self) -> AuditTaskRegistry:
+        return self._tasks
+
     async def run_pipeline(self, task_id: UUID) -> None:
         """Background entry point. Drives a task from PENDING to COMPLETED/FAILED."""
         state = self._tasks.start(task_id, progress=5)

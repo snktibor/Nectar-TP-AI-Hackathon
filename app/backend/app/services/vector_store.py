@@ -14,6 +14,7 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from threading import Lock
@@ -21,6 +22,7 @@ from typing import Any
 from uuid import UUID
 
 from chromadb import ClientAPI, Collection
+from chromadb.errors import NotFoundError
 from rank_bm25 import BM25Okapi
 
 from app.services.chroma_client import create_persistent_chroma_client, get_embedding_function
@@ -210,7 +212,14 @@ def _delete_where(should_delete: Callable[[dict[str, Any]], bool]) -> int:
 
 
 def _delete_collection(client: ClientAPI, collection: Collection) -> None:
-    client.delete_collection(name=collection.name)
+    # Another request may have deleted it already.
+    with suppress(NotFoundError):
+        client.delete_collection(name=collection.name)
+    _forget_collection(collection)
+
+
+def _forget_collection(collection: Collection) -> None:
+    """Drop everything held in memory for a collection."""
     _corpus_cache.discard(str(collection.id))
     metadata = collection.metadata or {}
     knowledge_graph.remove_document(
@@ -287,6 +296,11 @@ def _load_corpus(collection: Any, count: int, session_id: UUID | str | None) -> 
         _add_corpus_to_graph(corpus, session_id)
     if collection_id:
         _corpus_cache.put(key, corpus)
+        try:
+            collection.count()
+        except NotFoundError:  # Deleted while it was loading, so its text must not stay.
+            _forget_collection(collection)
+            raise
     return corpus
 
 

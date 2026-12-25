@@ -24,6 +24,8 @@ from app.core.settings import Settings, get_settings
 
 EMBED_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
 
+_client_lock = Lock()
+
 _POSTHOG_TELEMETRY_IMPL = "chromadb.telemetry.product.posthog.Posthog"
 _NOOP_TELEMETRY_IMPL = "app.services.chroma_telemetry.NoopProductTelemetry"
 
@@ -42,10 +44,12 @@ def create_persistent_chroma_client(
     target_path = path or app_settings.chroma_path
     target_path.mkdir(parents=True, exist_ok=True)
 
-    return chromadb.PersistentClient(
-        path=str(target_path),
-        settings=_build_chroma_settings(app_settings),
-    )
+    # Chroma registers the shared store on first use, which is not thread-safe.
+    with _client_lock:
+        return chromadb.PersistentClient(
+            path=str(target_path),
+            settings=_build_chroma_settings(app_settings),
+        )
 
 
 def create_ephemeral_chroma_client(settings: Settings | None = None) -> chromadb.ClientAPI:
@@ -71,21 +75,19 @@ class CachingEmbeddingFunction(SentenceTransformerEmbeddingFunction):
     """Sentence-transformer embeddings that remember recently embedded queries.
 
     One agent query fans out over every document collection, the legal corpus and
-    the semantic router. Embedding the text once is enough. Batches come from
-    indexing, never repeat, and are not cached.
+    the semantic router. Embedding the text once is enough. Document text goes
+    through ``__call__`` and is never kept.
     """
 
     def __init__(self, model_name: str) -> None:
         super().__init__(model_name=model_name)
         self._embed_one = lru_cache(maxsize=256)(self._embed_single)
 
-    def __call__(self, input: list[str]) -> Any:
-        if len(input) == 1:
-            return [self._embed_one(input[0])]
-        return super().__call__(input)
+    def embed_query(self, input: list[str]) -> Any:
+        return [self._embed_one(text) for text in input]
 
     def _embed_single(self, text: str) -> Any:
-        return super().__call__([text])[0]
+        return self([text])[0]
 
 
 _model_lock = Lock()

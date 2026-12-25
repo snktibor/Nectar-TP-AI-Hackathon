@@ -22,7 +22,11 @@ from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.endpoints import audits, documents, legal_sources, rag, reports
-from app.core.http_security import BodySizeLimitMiddleware, SecurityHeadersMiddleware
+from app.core.http_security import (
+    BodySizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+    UnhandledErrorMiddleware,
+)
 from app.core.logging import configure_logging, rebind_external_loggers
 from app.core.rate_limiter import limiter
 from app.core.settings import get_settings
@@ -57,6 +61,14 @@ def _envelope_error(
         meta=ResponseMeta(),
     )
     return JSONResponse(status_code=http_status, content=jsonable_encoder(body))
+
+
+def _internal_error() -> JSONResponse:
+    return _envelope_error(
+        code="INTERNAL_SERVER_ERROR",
+        message="An unexpected error occurred.",
+        http_status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    )
 
 
 @asynccontextmanager
@@ -109,6 +121,7 @@ def create_app() -> FastAPI:
 
     # Middleware added later wraps the earlier ones, so security headers go last
     # and also cover CORS and error responses.
+    app.add_middleware(UnhandledErrorMiddleware, error_response=_internal_error)
     app.add_middleware(BodySizeLimitMiddleware, limit_for_path=_request_limit)
 
     # CORS: explicit allowlist to avoid wildcard origin exposure.
@@ -145,17 +158,20 @@ def create_app() -> FastAPI:
         # Endpoints raise HTTPException with detail={"code", "message", "details"}.
         # Accept plain-string details too for safety.
         if isinstance(exc.detail, dict) and "code" in exc.detail and "message" in exc.detail:
-            return _envelope_error(
+            response = _envelope_error(
                 code=str(exc.detail["code"]),
                 message=str(exc.detail["message"]),
                 http_status=exc.status_code,
                 details=exc.detail.get("details"),
             )
-        return _envelope_error(
-            code=f"HTTP_{exc.status_code}",
-            message=str(exc.detail) if exc.detail else "HTTP error.",
-            http_status=exc.status_code,
-        )
+        else:
+            response = _envelope_error(
+                code=f"HTTP_{exc.status_code}",
+                message=str(exc.detail) if exc.detail else "HTTP error.",
+                http_status=exc.status_code,
+            )
+        response.headers.update(exc.headers or {})
+        return response
 
     @app.exception_handler(RateLimitExceeded)
     async def rate_limit_exception_handler(
@@ -185,18 +201,6 @@ def create_app() -> FastAPI:
                     for error in exc.errors()
                 ]
             },
-        )
-
-    @app.exception_handler(Exception)
-    async def unhandled_exception_handler(
-        _request: Request, exc: Exception
-    ) -> JSONResponse:
-        logger.exception("unhandled exception: %s", exc)
-        return _envelope_error(
-            code="INTERNAL_SERVER_ERROR",
-            message="An unexpected error occurred.",
-            http_status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            details=None,
         )
 
     return app

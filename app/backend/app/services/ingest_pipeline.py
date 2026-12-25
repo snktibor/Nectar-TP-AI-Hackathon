@@ -14,34 +14,23 @@ from uuid import UUID, uuid4
 from app.models.schemas import IngestedDocument
 from app.services.chunker import chunk_document
 from app.services.document_classifier import classify_document
-from app.services.document_parser import parse_document
+from app.services.document_parser import ParsedDocument
+from app.services.isolated_parser import parse_isolated
 from app.services.vector_store import store_chunks
 
 logger = logging.getLogger(__name__)
 
 
-def ingest_single_file(
-    session_id: UUID,
-    filename: str,
-    content: bytes,
-) -> IngestedDocument:
-    """Run the full ingest pipeline for a single file.
-
-    Steps:
-        1. Parse (extract text from PDF/DOCX)
-        2. Classify (match keywords against ruleset)
-        3. Chunk (split into overlapping segments)
-        4. Enrich (extract lightweight knowledge triples per chunk)
-        5. Vectorize (store in ChromaDB with metadata and graph links)
-    """
+def index_document(session_id: UUID, content_size: int, parsed: ParsedDocument) -> IngestedDocument:
+    """Classify, chunk and store one parsed document."""
     document_id = uuid4()
+    filename = parsed.filename
 
-    parsed = parse_document(filename, content)
     if parsed.error:
         return IngestedDocument(
             document_id=document_id,
             filename=filename,
-            size_bytes=len(content),
+            size_bytes=content_size,
             detected_type="unknown",
             confidence=0.0,
             page_count=0,
@@ -81,7 +70,7 @@ def ingest_single_file(
     return IngestedDocument(
         document_id=document_id,
         filename=filename,
-        size_bytes=len(content),
+        size_bytes=content_size,
         detected_type=classification.doc_type,
         confidence=classification.confidence,
         page_count=parsed.page_count,
@@ -94,16 +83,12 @@ async def ingest_batch(
     session_id: UUID,
     files: list[tuple[str, bytes]],
 ) -> list[IngestedDocument]:
-    """Process a batch of files through the ingest pipeline.
+    """Parse the files in parallel, then index them one after the other.
 
-    Each file is processed sequentially to avoid memory pressure from
-    concurrent PDF parsing. Returns results for all files, including
-    any that failed.
+    Returns a result for every file, including any that could not be read.
     """
-    results: list[IngestedDocument] = []
-
-    for filename, content in files:
-        result = await asyncio.to_thread(ingest_single_file, session_id, filename, content)
-        results.append(result)
-
-    return results
+    parsed = await asyncio.gather(*(parse_isolated(name, content) for name, content in files))
+    return [
+        await asyncio.to_thread(index_document, session_id, len(content), document)
+        for (_, content), document in zip(files, parsed, strict=True)
+    ]
