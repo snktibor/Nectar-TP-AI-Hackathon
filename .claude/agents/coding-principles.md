@@ -24,5 +24,5 @@ description: SOLID, DRY, maintainability, and explainability guardrails for NECT
 
 ## Design System Exception Rules
 - **Shadow usage (frontend):** Only `buttonPrimary` component uses shadows (`shadow-phantom-button` on normal state, `hover:shadow-phantom-lift` on hover). All other component shadows have been removed to enforce elevation via border and opacity instead.
-- **Rate limiting (backend):** Protect upload (`5/minute`), ingest (`3/minute`), and audit-start (`2/minute`) endpoints against request flooding.
-- **Session TTL (backend):** In-memory sessions expire after 24 hours. Cleanup runs opportunistically on document list/download operations.
+- **Rate limiting (backend):** Protect upload (`5/minute`), ingest (`3/minute`), audit-start (`2/minute`), and retrieval (`60/minute`) endpoints against request flooding.
+- **Session TTL (backend):** Session files and vectors expire after 24 hours; a background task purges them, and `DELETE /documents/{session_id}` removes them at once.

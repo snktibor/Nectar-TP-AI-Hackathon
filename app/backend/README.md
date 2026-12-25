@@ -49,7 +49,7 @@ Install development dependencies once:
 ```bash
 cd app/backend
 source .venv/Scripts/activate
-python -m pip install -r requirements.txt ruff
+python -m pip install -r requirements-dev.txt
 ```
 
 Run test suite:
@@ -60,10 +60,13 @@ source .venv/Scripts/activate
 python -m pytest -q
 ```
 
-Run Ruff checks:
+Tests run in parallel with `-n 4`. The first run downloads the embedding model.
+
+Run Ruff and type checks:
 
 ```bash
 cd app/backend
 source .venv/Scripts/activate
-python -m ruff check app tests scripts
+python -m ruff check .
+python -m mypy app
 ```

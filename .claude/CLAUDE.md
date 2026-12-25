@@ -71,6 +71,7 @@ Use backend rulesets as the deterministic baseline:
 - React 18 + Vite + Tailwind frontend with strict 5-document ingest guardrails and `phantomDesign` tokens.
 - FastAPI backend with standardized `{success, data, error, meta}` envelope.
 - Batch PDF/DOCX ingest, parsing, ruleset classification with filename overrides, chunking, and ChromaDB indexing through the shared no-telemetry local client factory.
+- Uploads are validated by content, bounded in size and count, and removed with their vectors after 24 hours or through `DELETE /api/v1/documents/{session_id}`.
 - Official legal-source catalog service (`official_sources.json`) with hash validation script (`python -m scripts.validate_sources`) and catalog-driven legal RAG indexing (`python -m scripts.index_rulesets`).
 - Audit start uses mock mode by default and fails fast with a sanitized configuration error if real-agent mode is enabled without credentials.
 - Document file retrieval supports inline browser viewing with byte-range responses for faster PDF rendering.

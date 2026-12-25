@@ -50,6 +50,7 @@ Implemented classification and planned scoring use JSON rulesets in `app/backend
 ## Current PoC Features
 
 - Batch PDF/DOCX ingest through `POST /api/v1/documents/ingest`.
+- Uploads are validated by content, bounded in size and count, and removed with their vectors after 24 hours or through `DELETE /api/v1/documents/{session_id}`.
 - pypdf/python-docx parsing, ruleset classification, chunking, and ChromaDB indexing through the shared no-telemetry local client factory.
 - Official legal-source catalog service (`official_sources.json`) with hash validation script (`python -m scripts.validate_sources`) and catalog-driven legal RAG indexing (`python -m scripts.index_rulesets`).
 - Audit start uses mock mode by default and fails fast with a sanitized configuration error if real-agent mode is enabled without credentials.

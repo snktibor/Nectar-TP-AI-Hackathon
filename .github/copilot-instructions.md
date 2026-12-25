@@ -50,6 +50,7 @@ Use backend rulesets as the deterministic baseline:
 ## Current PoC Features
 
 - Batch PDF/DOCX ingest through `POST /api/v1/documents/ingest`.
+- Uploads are validated by content, bounded in size and count, and removed with their vectors after 24 hours or through `DELETE /api/v1/documents/{session_id}`.
 - FastAPI backend with standardized `{success, data, error, meta}` envelope.
 - Parser, classifier with ruleset filename overrides, chunker, and ChromaDB vector store services through the shared no-telemetry local client factory.
 - Official legal-source catalog service (`official_sources.json`) with hash validation script (`python -m scripts.validate_sources`) and catalog-driven legal RAG indexing (`python -m scripts.index_rulesets`).

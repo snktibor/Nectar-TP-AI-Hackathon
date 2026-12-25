@@ -28,7 +28,9 @@ These JSON rulesets MUST be used as the single source of truth for classificatio
 - `document_classification.json` — implemented document type identification (master_file, local_file, contract, invoice, benchmark, etc.), including strict confidence thresholding (low-confidence fallback to `other`) and filename overrides for generated/system reports
 - `tp_method_classification.json` — planned TP method detection (CUP, RPM, CPM, TNMM, PSM)
 - `severity_scoring.json` — planned finding severity levels (critical/high/medium/low)
-- `nav_risk_categories.json` — planned NAV audit triggers and penalty categories- `official_sources.json` — implemented pinned official legal-source catalog (metadata, hashes, aliases, section anchors)
+- `nav_risk_categories.json` — planned NAV audit triggers and penalty categories
+- `official_sources.json` — implemented pinned official legal-source catalog (metadata, hashes, aliases, section anchors)
+
 ## Engineering Rules
 - Full type hints on all public interfaces. Pydantic models for all request/response DTOs.
 - No `dict` or `Any` in public API contracts.
@@ -40,11 +42,13 @@ These JSON rulesets MUST be used as the single source of truth for classificatio
 ### Security & Reliability Rules
 - **CORS:** Explicit origin allowlist from settings; wildcard origins disallowed.
 - **Error responses:** 500 errors must never expose internal exception class names or stack traces in API responses.
-- **Rate limiting:** Protect upload (5/minute), ingest (3/minute), and audit-start (2/minute) endpoints against request flooding via slowapi.
-- **Session TTL:** In-memory sessions expire after 24 hours. Cleanup runs opportunistically on document list/download operations.
-- **Path traversal:** `_load_from_datasets()` validates all candidate file paths are under `datasets/` root before serving bytes.
-- **Prompt injection:** Tool schema for `search_context` enforces 500-char max length and Unicode pattern validation on query input.
-- **SSRF hardening:** `verify_tax_number()` validates country_code strictly against ISO 3166-1 alpha-2 format (`^[A-Z]{2}$`).
+- **Rate limiting:** Protect upload (5/minute), ingest (3/minute), audit-start (2/minute), and retrieval (60/minute) endpoints via slowapi. The 429 response uses the standard envelope (`RATE_LIMITED`) and `Retry-After`.
+- **Session TTL:** Session files live in memory and their vectors in ChromaDB for 24 hours. `services/retention.py` purges both at startup and every 15 minutes; `DELETE /documents/{session_id}` removes them at once. Files share a memory budget (`NECTAR_MAX_SESSION_STORE_BYTES`), and the oldest other sessions are dropped first.
+- **Upload validation:** `services/upload_validation.py` sanitizes names and checks the real content (PDF signature, DOCX structure, decompression limits). Defaults: 50 MB per file, 10 files, 250 MB per request, enforced on streamed bodies too. A rejected batch stores nothing.
+- **Security headers:** `core/http_security.py` sets `nosniff`, `DENY` framing, `no-referrer`, and `no-store` on every response. Validation errors never echo the rejected input.
+- **Path traversal:** `load_from_datasets()` only compares the requested name with files that exist under `datasets/`; it never builds a path from user input.
+- **Prompt injection:** Retrieved text is untrusted: it reaches the model inside `<untrusted_text>` blocks that it cannot close, and a model quote is kept only when it occurs verbatim in the cited chunk. The dispatcher enforces the 500-character query limit and the result cap itself; the tool schema is only a hint.
+- **SSRF hardening:** `verify_tax_number()` accepts only `[A-Z]{2}` country codes and `[A-Z0-9+*]{2,14}` VAT numbers before building the VIES URL.
 - **Audit runtime preconditions:** Real-agent mode must fail fast before background task scheduling when provider credentials are missing or blank.
 - **Chroma telemetry:** Product telemetry is disabled by default for confidential local document processing.
 - Ruff for linting and formatting. Auto-fix on save.
@@ -83,10 +87,13 @@ Source references are non-negotiable — unsourced findings are invalid.
 - `POST /api/v1/documents/upload` — simple document metadata upload.
 - `GET /api/v1/documents/{session_id}` — session document listing.
 - `GET /api/v1/documents/{session_id}/file/{filename}` — inline original file retrieval for browser/PDF viewing with byte-range response support.
+- `DELETE /api/v1/documents/{session_id}` — remove the files, records, and vectors of a session.
 - `POST /api/v1/documents/ingest` — batch parse, classify, chunk, and vectorize PDF/DOCX files.
 - `POST /api/v1/audits/start` — start the configured audit job; mock by default, real agents only when explicitly enabled, with sanitized 503 configuration failures.
 - `GET /api/v1/audits/status/{audit_task_id}` — poll mock job status.
 - `GET /api/v1/audits/results/{audit_task_id}` — fetch final mock report.
+- `GET /api/v1/reports/enterprise/{audit_task_id}` — computed payload for the enterprise PDF.
+- `GET /api/v1/rag/...` — read-only retrieval endpoints (legal, session, document).
 - `GET /api/v1/legal-sources` — list pinned official legal source metadata.
 - `GET /api/v1/legal-sources/{source_id}` — fetch one legal source metadata record.
 - `GET /api/v1/legal-sources/{source_id}/file` — stream cached legal source PDF with byte-range support.

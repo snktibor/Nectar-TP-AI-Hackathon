@@ -14,7 +14,7 @@ Python FastAPI backend for a transfer pricing documentation consistency auditor.
 ## Key Directories
 
 - `rulesets/` — JSON rulesets driving deterministic classification/planned scoring plus pinned official legal-source catalog metadata
-- `app/services/` — parser, classifier, chunker, vector store, Chroma client factory, ingest pipeline, mock audit service, real-agent orchestrator, LLM adapter
+- `app/services/` — parser, classifier, chunker, vector store, Chroma client factory, ingest pipeline, session store, retention, mock audit service, real-agent orchestrator, shared audit task registry, LLM adapter
 - `app/models/` — Pydantic DTOs and domain models
 - `app/api/v1/endpoints/` — FastAPI route handlers (thin, delegate to services)
 - `data/chromadb/` — generated local ChromaDB persistence data
@@ -31,7 +31,7 @@ Python FastAPI backend for a transfer pricing documentation consistency auditor.
 - NAV risk categories MUST use `rulesets/nav_risk_categories.json` once that ruleset is implemented.
 - Full type hints everywhere. No `Any` or bare `dict` in public APIs.
 - Ruff for lint/format. Fail fast in dev mode.
-- No document content in logs. Treat uploads as confidential.
+- No document content in logs, including agent queries and finding descriptions. Treat uploads as confidential.
 - CORS must use explicit origin allowlist from settings; wildcard origins are disallowed.
 - 500 responses must not expose internal exception class names or stack details in API payloads.
 - Real-agent audit mode must fail fast before background task scheduling when provider credentials are missing.
@@ -39,11 +39,13 @@ Python FastAPI backend for a transfer pricing documentation consistency auditor.
 
 ### Security & Reliability Rules
 
-- **Rate limiting:** Protect upload (5/minute), ingest (3/minute), and audit-start (2/minute) endpoints against request flooding via slowapi.
-- **Session TTL:** In-memory sessions expire after 24 hours. Cleanup runs opportunistically on document list/download operations. Session creation is tracked on first upload or ingest.
-- **Path traversal:** `_load_from_datasets()` validates all candidate file paths are under `datasets/` root before serving bytes (strict parent check via `relative_to()`).
-- **Prompt injection:** Tool schema for `search_context` enforces 500-char max length and Unicode/printable-character pattern validation on query input.
-- **SSRF hardening:** `verify_tax_number()` validates country_code strictly against ISO 3166-1 alpha-2 format (`^[A-Z]{2}$`) before constructing VIES API URLs.
+- **Rate limiting:** Protect upload (5/minute), ingest (3/minute), audit-start (2/minute), and retrieval (60/minute) endpoints via slowapi. The 429 response uses the standard envelope (`RATE_LIMITED`) and `Retry-After`.
+- **Session TTL:** Session files live in memory and their vectors in ChromaDB for 24 hours. `services/retention.py` purges both at startup and every 15 minutes; `DELETE /documents/{session_id}` removes them at once. Files share a memory budget (`NECTAR_MAX_SESSION_STORE_BYTES`), and the oldest other sessions are dropped first.
+- **Upload validation:** `services/upload_validation.py` sanitizes names and checks the real content (PDF signature, DOCX structure, decompression limits). Defaults: 50 MB per file, 10 files, 250 MB per request, enforced on streamed bodies too. A rejected batch stores nothing.
+- **Security headers:** `core/http_security.py` sets `nosniff`, `DENY` framing, `no-referrer`, and `no-store` on every response. Validation errors never echo the rejected input.
+- **Path traversal:** `load_from_datasets()` only compares the requested name with files that exist under `datasets/`; it never builds a path from user input.
+- **Prompt injection:** Retrieved text is untrusted: it reaches the model inside `<untrusted_text>` blocks that it cannot close, and a model quote is kept only when it occurs verbatim in the cited chunk. The dispatcher enforces the 500-character query limit and the result cap itself; the tool schema is only a hint.
+- **SSRF hardening:** `verify_tax_number()` accepts only `[A-Z]{2}` country codes and `[A-Z0-9+*]{2,14}` VAT numbers before building the VIES URL.
 
 ## Agent Pipeline
 
@@ -62,6 +64,7 @@ Current local default uses a mock async audit pipeline with staged progress. Rea
 - `POST /documents/upload`: multipart metadata upload
 - `GET /documents/{session_id}`: session document listing
 - `GET /documents/{session_id}/file/{filename}`: inline original file retrieval for browser/PDF viewing, including byte-range responses for PDF.js
+- `DELETE /documents/{session_id}`: remove the files, records, and vectors of a session
 - `POST /documents/ingest`: batch PDF/DOCX parse, classify, chunk, and vectorize
 - `POST /audits/start`: triggers the configured audit pipeline, returns a job ID, and returns a sanitized configuration error if real-agent mode lacks credentials
 - `GET /legal-sources`: list pinned official legal sources
@@ -69,3 +72,5 @@ Current local default uses a mock async audit pipeline with staged progress. Rea
 - `GET /legal-sources/{source_id}/file`: stream cached official legal source PDF with byte-range support
 - `GET /audits/status/{audit_task_id}`: polling status
 - `GET /audits/results/{audit_task_id}`: final report once completed
+- `GET /reports/enterprise/{audit_task_id}`: computed payload for the enterprise PDF
+- `GET /rag/...`: read-only retrieval endpoints (legal, session, document)

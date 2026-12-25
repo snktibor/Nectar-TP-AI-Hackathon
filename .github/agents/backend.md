@@ -23,6 +23,7 @@ Implement APIs and services for parsing, indexing, multi-agent orchestration, ru
 ## Current API Surface
 - `POST /api/v1/documents/ingest` parses, classifies, chunks, and vectorizes PDF/DOCX uploads.
 - `GET /api/v1/documents/{session_id}/file/{filename}` returns inline original file bytes and supports byte-range requests for PDF.js.
+- `DELETE /api/v1/documents/{session_id}` removes the files, records, and vectors of a session.
 - `POST /api/v1/audits/start` starts the configured audit pipeline (mock by default, real agents only when explicitly enabled) and fails fast with a sanitized configuration error if real mode lacks credentials.
 - `GET /api/v1/audits/status/{id}` and `/results/{id}` support frontend polling.
 
