@@ -41,6 +41,11 @@ _RRF_K = 60
 _DENSE_WEIGHT = 0.5
 _SPARSE_WEIGHT = 0.5
 _STORE_BATCH_SIZE = 100
+
+# Chroma writes a vector index to disk only after 1,000 entries by default. Until
+# then it lives in a cache of about 100 indexes, and once it is evicted every
+# vector query on that document fails. Two is the lowest value Chroma accepts.
+_PERSIST_AFTER = 2
 _MAX_CACHED_CORPORA = 64
 _TOKEN_PATTERN = re.compile(r"\d+/\d+|[\w/-]{2,}", re.UNICODE)
 
@@ -136,6 +141,8 @@ def store_chunks(
         embedding_function=get_embedding_function(),  # type: ignore[arg-type]
         metadata={
             "hnsw:space": "cosine",
+            "hnsw:batch_size": _PERSIST_AFTER,
+            "hnsw:sync_threshold": _PERSIST_AFTER,
             "session_id": str(session_id),
             "document_id": str(document_id),
             "filename": filename,
@@ -145,10 +152,10 @@ def store_chunks(
     )
     for start in range(0, len(chunks), _STORE_BATCH_SIZE):
         batch = chunks[start : start + _STORE_BATCH_SIZE]
-        collection.add(
-            ids=[chunk.chunk_id for chunk in batch],
-            documents=[chunk.text for chunk in batch],
-            metadatas=[
+        rows: dict[str, Any] = {
+            "ids": [chunk.chunk_id for chunk in batch],
+            "documents": [chunk.text for chunk in batch],
+            "metadatas": [
                 {
                     "session_id": str(session_id),
                     "document_id": str(document_id),
@@ -163,7 +170,10 @@ def store_chunks(
                 }
                 for chunk in batch
             ],
-        )
+        }
+        collection.add(**rows)
+        if len(chunks) < _PERSIST_AFTER:  # Too few to reach the disk, so write them twice.
+            collection.upsert(**rows)
 
     for chunk in chunks:
         knowledge_graph.add_triples(

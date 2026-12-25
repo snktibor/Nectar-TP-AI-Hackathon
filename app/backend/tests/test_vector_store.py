@@ -9,7 +9,10 @@ import pytest
 from chromadb.errors import NotFoundError
 
 from app.services import vector_store
-from app.services.chroma_client import create_ephemeral_chroma_client
+from app.services.chroma_client import (
+    create_ephemeral_chroma_client,
+    create_persistent_chroma_client,
+)
 from app.services.chunker import chunk_document
 from app.services.knowledge_graph import (
     KnowledgeTriple,
@@ -177,3 +180,22 @@ def test_deleting_twice_is_harmless(client) -> None:
 
     vector_store._delete_collection(client, collection)
     vector_store._delete_collection(client, collection)
+
+
+def test_vector_search_survives_eviction_from_memory(monkeypatch, tmp_path) -> None:
+    """Chroma keeps about 100 used indexes in memory. The others must be on disk."""
+    chroma = create_persistent_chroma_client(tmp_path)
+    monkeypatch.setattr(vector_store, "create_persistent_chroma_client", lambda: chroma)
+    monkeypatch.setattr(vector_store, "get_embedding_function", _LengthEmbedding)
+    texts = ("one short chunk", "\n\n".join("royalty " * 90 for _ in range(3)))
+    collections = [
+        chroma.get_collection(
+            vector_store.document_collection_name(_store(uuid4(), texts[index % 2])),
+            embedding_function=_LengthEmbedding(),
+        )
+        for index in range(120)
+    ]
+
+    for _ in range(2):
+        for index, collection in enumerate(collections):
+            assert vector_store._dense_hits(collection, "query", 1), f"document {index}"
