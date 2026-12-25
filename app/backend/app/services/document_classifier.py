@@ -8,11 +8,10 @@ Falls back to 'other' when confidence is below threshold.
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-
-logger = logging.getLogger(__name__)
+from typing import Any
 
 _RULESET_PATH = Path(__file__).resolve().parents[2] / "rulesets" / "document_classification.json"
 _MAX_CLASSIFICATION_CONFIDENCE = 0.99
@@ -28,7 +27,8 @@ class ClassificationResult:
     matched_keywords: list[str]
 
 
-def _load_ruleset() -> dict:
+@lru_cache(maxsize=1)
+def _load_ruleset() -> dict[str, Any]:
     with open(_RULESET_PATH, encoding="utf-8") as f:
         return json.load(f)
 
@@ -46,10 +46,15 @@ def _filename_matches_override_token(
     filename_normalized: str,
     token: str,
 ) -> bool:
-    return token.lower() in filename_lower or _normalize_filename_token(token) in filename_normalized
+    return (
+        token.lower() in filename_lower
+        or _normalize_filename_token(token) in filename_normalized
+    )
 
 
-def _find_filename_override(filename: str, overrides: list[dict]) -> tuple[dict, str] | None:
+def _find_filename_override(
+    filename: str, overrides: list[dict[str, Any]]
+) -> tuple[dict[str, Any], str] | None:
     filename_lower = filename.lower()
     filename_normalized = _normalize_filename_token(filename)
     for override in overrides:

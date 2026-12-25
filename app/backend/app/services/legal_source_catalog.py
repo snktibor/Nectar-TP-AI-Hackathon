@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -118,7 +119,7 @@ class LegalSourceCatalog(BaseModel):
     sources: list[LegalSourceConfig] = Field(..., min_length=1)
 
     @model_validator(mode="after")
-    def _validate_unique_ids(self) -> "LegalSourceCatalog":
+    def _validate_unique_ids(self) -> LegalSourceCatalog:
         source_ids = [source.source_id for source in self.sources]
         if len(source_ids) != len(set(source_ids)):
             raise ValueError("official source catalog contains duplicate source_id values")
@@ -153,7 +154,7 @@ class LegalSourceCatalog(BaseModel):
         sources = self.sources if include_disabled else self.iter_indexable_sources()
         return LegalSourceCatalogResponse(
             catalog_version=self.catalog_version,
-            sources=[_to_public_source(source) for source in sources],
+            sources=[to_public_source(source) for source in sources],
             total=len(sources),
         )
 
@@ -175,10 +176,11 @@ class LegalSourceFileStatus(BaseModel):
     issues: list[str] = Field(default_factory=list)
 
 
+@lru_cache(maxsize=1)
 def load_legal_source_catalog(
     catalog_path: Path = OFFICIAL_SOURCE_CATALOG_PATH,
 ) -> LegalSourceCatalog:
-    """Load and validate the official legal source catalog JSON."""
+    """Load and validate the official legal source catalog JSON once per process."""
     payload = json.loads(catalog_path.read_text(encoding="utf-8"))
     return LegalSourceCatalog.model_validate(payload)
 
@@ -321,7 +323,7 @@ def _validate_one_source(
     )
 
 
-def _to_public_source(source: LegalSourceConfig) -> LegalSource:
+def to_public_source(source: LegalSourceConfig) -> LegalSource:
     return LegalSource(
         source_id=source.source_id,
         title=source.title,

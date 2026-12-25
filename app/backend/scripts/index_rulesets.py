@@ -6,8 +6,9 @@ Run once (and re-run whenever rulesets are updated):
     cd app/backend
     python -m scripts.index_rulesets
 
-Outputs a persistent ChromaDB collection at data/chromadb/ named
-``legal_knowledge``. The collection is fully replaced on each run.
+Outputs a persistent ChromaDB collection named ``legal_knowledge`` in the
+configured store (``NECTAR_CHROMA_PATH``, default data/chromadb/). The collection
+is fully replaced on each run.
 """
 
 from __future__ import annotations
@@ -15,35 +16,31 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pypdf
+from chromadb.errors import NotFoundError
 
 # Allow running both as ``python scripts/index_rulesets.py`` and
 # ``python -m scripts.index_rulesets`` from the backend root.
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from app.core.settings import get_settings
+from app.services.chroma_client import create_persistent_chroma_client, get_embedding_function
 from app.services.chunker import chunk_document
-from app.services.chroma_client import (
-    create_persistent_chroma_client,
-    create_sentence_transformer_embedding_function,
-)
+from app.services.document_parser import parse_document
 from app.services.legal_source_catalog import (
     load_legal_source_catalog,
     source_section_for_page,
     source_to_chroma_metadata,
     validate_source_files,
 )
-from app.services.rag_service import CHROMA_PATH, EMBED_MODEL, LEGAL_COLLECTION
+from app.services.rag_service import LEGAL_COLLECTION
 
 
 def _extract_pages(pdf_path: Path) -> list[tuple[int, str]]:
     """Return [(page_number, text), ...] for all non-empty pages."""
-    reader = pypdf.PdfReader(str(pdf_path))
-    pages = []
-    for page_num, page in enumerate(reader.pages, start=1):
-        text = (page.extract_text() or "").strip()
-        if text:
-            pages.append((page_num, text))
-    return pages
+    parsed = parse_document(pdf_path.name, pdf_path.read_bytes())
+    if parsed.error:
+        raise RuntimeError(f"{pdf_path.name}: {parsed.error}")
+    return [(page.page_number, page.text) for page in parsed.pages]
 
 
 def _page_number(chapter_or_page: str) -> int:
@@ -65,17 +62,16 @@ def main() -> None:
         print("No index-enabled legal sources found in official_sources.json. Aborting.")
         sys.exit(1)
 
-    client = create_persistent_chroma_client(CHROMA_PATH)
-    embed = create_sentence_transformer_embedding_function(model_name=EMBED_MODEL)
+    client = create_persistent_chroma_client()
 
     try:
         client.delete_collection(LEGAL_COLLECTION)
         print(f"Dropped existing '{LEGAL_COLLECTION}' collection.")
-    except Exception:
-        pass
+    except NotFoundError:
+        print(f"No earlier '{LEGAL_COLLECTION}' collection.")
     collection = client.create_collection(
         LEGAL_COLLECTION,
-        embedding_function=embed,
+        embedding_function=get_embedding_function(),
         metadata={"hnsw:space": "cosine"},
     )
 
@@ -170,7 +166,7 @@ def main() -> None:
             documents=documents[i:i + batch_size],
             metadatas=metadatas[i:i + batch_size],
         )
-    print(f"Done. Legal knowledge base ready at: {CHROMA_PATH}")
+    print(f"Done. Legal knowledge base ready at: {get_settings().chroma_path}")
 
 
 if __name__ == "__main__":

@@ -41,12 +41,12 @@ SentenceTransformerEmbeddingFunction = pytest.importorskip(
     reason="chromadb.utils not available",
 ).SentenceTransformerEmbeddingFunction
 
-from app.agents.master_file_agent import MasterFileAgent  # noqa: E402
-from app.core.settings import Settings  # noqa: E402
-from app.services.chroma_client import create_ephemeral_chroma_client  # noqa: E402
-from app.services.llm_client import LlmClient  # noqa: E402
-from app.services.rag_service import EMBED_MODEL, RagService  # noqa: E402
-from tests.conftest import ScriptedTurn, text_block, tool_use_block, usage  # noqa: E402
+from app.agents.master_file_agent import MasterFileAgent
+from app.core.settings import Settings
+from app.services.chroma_client import EMBED_MODEL, create_ephemeral_chroma_client
+from app.services.llm_client import LlmClient
+from app.services.rag_service import RagService
+from tests.conftest import ScriptedTurn, text_block, tool_use_block, usage
 
 # Seed constants — the scripted LLM cites these coordinates exactly.
 # Must match the chunk metadata written into the ephemeral collection below.
@@ -65,13 +65,8 @@ _TEXT = (
 
 
 def _make_ephemeral_rag_service() -> RagService:
-    """Bypass RagService.__init__ and inject an in-memory ChromaDB client.
-
-    RagService.__init__ creates a PersistentClient (disk I/O) and downloads
-    the embedding model. We skip it via object.__new__ and set the two
-    instance attributes manually so all query methods work correctly.
-    """
-    svc: RagService = object.__new__(RagService)
+    """Inject an in-memory ChromaDB client in place of the lazy persistent one."""
+    svc = RagService()
     svc._client = create_ephemeral_chroma_client()  # type: ignore[attr-defined]
     svc._embed = SentenceTransformerEmbeddingFunction(  # type: ignore[attr-defined]
         model_name=EMBED_MODEL
@@ -107,8 +102,8 @@ def seeded_rag() -> tuple[RagService, UUID]:
             {
                 "session_id": str(session_id),
                 "document_id": str(doc_id),
-                "file_name": _FILENAME,           # key used by RagService._parse_results
-                "chapter_or_page": str(_PAGE),    # parsed to int by _parse_results
+                "file_name": _FILENAME,           # key used by RagService
+                "chapter_or_page": str(_PAGE),    # parsed to int by RagService
                 "chunk_index": _CHUNK_IDX,
                 "char_start": 0,
                 "char_end": len(_TEXT),

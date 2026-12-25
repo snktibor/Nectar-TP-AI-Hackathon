@@ -34,18 +34,12 @@ def test_chunker_extracts_knowledge_triples() -> None:
 
 def test_lightweight_graph_expands_related_entities() -> None:
     graph = LightweightKnowledgeGraph()
-    if not graph.enabled:
-        pytest.skip("NetworkX is not installed in this environment.")
-
     session_id = uuid4()
     graph.add_triples(
         session_id=session_id,
         document_id=uuid4(),
         chunk_id="chunk-1",
         triples=(KnowledgeTriple("HIG Manufacturing", "owned_by", "ParentCo"),),
-        file_name="master_file.pdf",
-        doc_type="master_file",
-        chunk_index=0,
     )
 
     expanded = graph.expand_query(
@@ -65,9 +59,8 @@ def test_hybrid_query_promotes_exact_bm25_match(monkeypatch) -> None:
             return [0.0, 0.0, 10.0]
 
     class FakeCollection:
-        metadata = {"session_id": str(uuid4())}
-
         def __init__(self) -> None:
+            self.metadata = {"session_id": str(uuid4())}
             self._documents = [
                 "General transfer pricing policy overview.",
                 "Intercompany services are described here.",
@@ -125,7 +118,9 @@ async def test_cross_doc_context_keeps_document_fanout_for_legal_queries(monkeyp
     service = object.__new__(RagService)
     service._router = SemanticRouter()
 
-    def fake_session_documents(session_id, query: str, n_results_per_doc: int = 3) -> list[RagChunk]:
+    def fake_session_documents(
+        session_id, query: str, n_results_per_doc: int = 3
+    ) -> list[RagChunk]:
         return [
             RagChunk(
                 text="Master file mentions the controlled transaction.",

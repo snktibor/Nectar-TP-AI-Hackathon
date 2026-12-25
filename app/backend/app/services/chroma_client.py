@@ -7,7 +7,10 @@ client options consistent across ingest, RAG queries, and maintenance scripts.
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from pathlib import Path
+from threading import Lock
+from typing import Any
 
 # Chroma reads telemetry settings during import/client setup. Keep this before
 # importing chromadb to avoid noisy PostHog failures in local confidential runs.
@@ -18,6 +21,8 @@ from chromadb.config import Settings as ChromaSettings
 from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
 
 from app.core.settings import Settings, get_settings
+
+EMBED_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
 
 _POSTHOG_TELEMETRY_IMPL = "chromadb.telemetry.product.posthog.Posthog"
 _NOOP_TELEMETRY_IMPL = "app.services.chroma_telemetry.NoopProductTelemetry"
@@ -62,8 +67,36 @@ def _build_chroma_settings(app_settings: Settings) -> ChromaSettings:
     )
 
 
-def create_sentence_transformer_embedding_function(
-    model_name: str,
-) -> SentenceTransformerEmbeddingFunction:
-    """Create the shared sentence-transformer embedding function."""
-    return SentenceTransformerEmbeddingFunction(model_name=model_name)
+class CachingEmbeddingFunction(SentenceTransformerEmbeddingFunction):
+    """Sentence-transformer embeddings that remember recently embedded queries.
+
+    One agent query fans out over every document collection, the legal corpus and
+    the semantic router. Embedding the text once is enough. Batches come from
+    indexing, never repeat, and are not cached.
+    """
+
+    def __init__(self, model_name: str) -> None:
+        super().__init__(model_name=model_name)
+        self._embed_one = lru_cache(maxsize=256)(self._embed_single)
+
+    def __call__(self, input: list[str]) -> Any:
+        if len(input) == 1:
+            return [self._embed_one(input[0])]
+        return super().__call__(input)
+
+    def _embed_single(self, text: str) -> Any:
+        return super().__call__([text])[0]
+
+
+_model_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def _load_embedding_function() -> CachingEmbeddingFunction:
+    return CachingEmbeddingFunction(model_name=EMBED_MODEL)
+
+
+def get_embedding_function() -> CachingEmbeddingFunction:
+    """Return the process-wide embedding function, loading the model on first use."""
+    with _model_lock:
+        return _load_embedding_function()

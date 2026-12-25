@@ -80,13 +80,11 @@ def test_source_metadata_round_trips_through_rag_parser() -> None:
             "section_id": "OECD_TPG_2022.Ch_V",
         }
     )
-    results = {
-        "documents": [["Chapter V documentation text"]],
-        "metadatas": [[metadata]],
-        "distances": [[0.25]],
-    }
+    results = [
+        {"text": "Chapter V documentation text", "metadata": metadata, "distance": 0.25}
+    ]
 
-    chunk = RagService._parse_results(results, source_kind="legal")[0]
+    chunk = RagService._parse_serialized_results(results, source_kind="legal")[0]
 
     assert chunk.source_id == "OECD_TPG_2022"
     assert chunk.source_title == source.title

@@ -36,7 +36,7 @@ class TextChunk:
 
 _DEFAULT_CHUNK_SIZE = 1000
 _DEFAULT_CHUNK_OVERLAP = 200
-_SEPARATORS = ["\n\n", "\n", ". ", " "]
+_SEPARATORS = ("\n\n", "\n", ". ", " ")
 _DEFAULT_TRIPLE_EXTRACTOR = RuleBasedKnowledgeTripleExtractor()
 
 
@@ -44,43 +44,49 @@ def _split_text(
     text: str,
     chunk_size: int = _DEFAULT_CHUNK_SIZE,
     chunk_overlap: int = _DEFAULT_CHUNK_OVERLAP,
+    separators: tuple[str, ...] = _SEPARATORS,
 ) -> list[str]:
-    """Recursively split text using separator hierarchy, similar to LangChain's RecursiveCharacterTextSplitter."""
+    """Split text at the coarsest separator that occurs in it.
+
+    A part between two separators can still be longer than a chunk. Those are
+    split again with the finer separators, and finally at a fixed width.
+    """
     if len(text) <= chunk_size:
         return [text] if text.strip() else []
 
-    for separator in _SEPARATORS:
-        chunks = _split_with_separator(text, separator, chunk_size, chunk_overlap)
-        if chunks is not None:
-            return chunks
+    for level, separator in enumerate(separators, start=1):
+        if separator not in text:
+            continue
+        longest_regular_chunk = chunk_size + chunk_overlap + len(separator)
+        chunks: list[str] = []
+        for chunk in _merge_parts(text.split(separator), separator, chunk_size, chunk_overlap):
+            if len(chunk) <= longest_regular_chunk:
+                chunks.append(chunk)
+            else:
+                chunks.extend(_split_text(chunk, chunk_size, chunk_overlap, separators[level:]))
+        return chunks
 
     return _split_fixed_width(text, chunk_size, chunk_overlap)
 
 
-def _split_with_separator(
-    text: str,
+def _merge_parts(
+    parts: list[str],
     separator: str,
     chunk_size: int,
     chunk_overlap: int,
-) -> list[str] | None:
-    parts = text.split(separator)
-    if len(parts) <= 1:
-        return None
-
+) -> list[str]:
+    """Join consecutive parts into chunks of about ``chunk_size`` characters."""
     chunks: list[str] = []
     current = ""
     for part in parts:
         candidate = f"{current}{separator}{part}" if current else part
         if len(candidate) > chunk_size and current:
             chunks.append(current.strip())
-            overlap_text = current[-chunk_overlap:] if len(current) > chunk_overlap else current
-            current = f"{overlap_text}{separator}{part}"
+            current = f"{current[-chunk_overlap:]}{separator}{part}"
         else:
             current = candidate
-
-    if current.strip():
-        chunks.append(current.strip())
-    return chunks
+    chunks.append(current.strip())
+    return [chunk for chunk in chunks if chunk]
 
 
 def _split_fixed_width(text: str, chunk_size: int, chunk_overlap: int) -> list[str]:
@@ -125,10 +131,11 @@ def chunk_document(
 
         splits = _split_text(page_text, chunk_size, chunk_overlap)
 
-        local_offset = 0
+        local_offset = -1
         for split in splits:
-            char_start = running_offset + local_offset
-            char_end = char_start + len(split)
+            # Every chunk is a literal slice of the page and starts after the previous one.
+            local_offset = page_text.find(split, local_offset + 1)
+            char_start = running_offset + max(local_offset, 0)
 
             all_chunks.append(
                 TextChunk(
@@ -139,14 +146,11 @@ def chunk_document(
                     chapter_or_page=f"page_{page_num}",
                     chunk_index=global_index,
                     char_start=char_start,
-                    char_end=char_end,
+                    char_end=char_start + len(split),
                     knowledge_triples=_extract_triples(extractor, split, doc_type),
                 )
             )
             global_index += 1
-            local_offset = page_text.find(split, local_offset)
-            if local_offset == -1:
-                local_offset = char_end - running_offset
 
         running_offset += len(page_text)
 
@@ -160,7 +164,7 @@ def _extract_triples(
 ) -> tuple[KnowledgeTriple, ...]:
     try:
         return extractor.extract(text, doc_type)
-    except Exception as exc:  # noqa: BLE001 - GraphRAG must not block ingest.
+    except Exception as exc:
         logger.warning(
             "knowledge triple extraction skipped: doc_type=%s error=%s",
             doc_type,

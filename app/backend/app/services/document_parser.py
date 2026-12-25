@@ -8,9 +8,26 @@ from __future__ import annotations
 
 import io
 import logging
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
+from docx import Document
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+from pypdf import PdfReader
+
 logger = logging.getLogger(__name__)
+
+# Limits for hostile or damaged files. Real packages stay far below them.
+_MAX_PAGES = 3_000
+_MAX_TOTAL_CHARACTERS = 20_000_000
+
+_UNREADABLE_MESSAGE = "The document could not be read. It may be damaged or password protected."
+_TOO_LARGE_MESSAGE = "The document is too long to be processed."
+
+
+class _DocumentTooLargeError(ValueError):
+    """The extracted content exceeds the processing limits."""
 
 
 @dataclass(frozen=True)
@@ -27,107 +44,80 @@ class ParsedDocument:
 
     filename: str
     pages: list[PageContent] = field(default_factory=list)
-    total_characters: int = 0
     error: str | None = None
 
     @property
     def page_count(self) -> int:
         return len(self.pages)
 
-    @property
-    def full_text(self) -> str:
-        return "\n\n".join(p.text for p in self.pages)
-
     def first_n_pages_text(self, n: int = 2) -> str:
         return "\n\n".join(p.text for p in self.pages[:n])
 
 
-def extract_pdf(filename: str, content: bytes) -> ParsedDocument:
-    """Extract text from a PDF file using pypdf."""
-    try:
-        from pypdf import PdfReader
-
-        reader = PdfReader(io.BytesIO(content))
-        pages: list[PageContent] = []
-        total_chars = 0
-
-        for i, page in enumerate(reader.pages):
-            text = page.extract_text() or ""
-            text = text.strip()
-            if text:
-                pages.append(PageContent(page_number=i + 1, text=text))
-                total_chars += len(text)
-
-        return ParsedDocument(
-            filename=filename,
-            pages=pages,
-            total_characters=total_chars,
-        )
-    except Exception as exc:
-        logger.exception("PDF extraction failed for %s", filename)
-        return ParsedDocument(filename=filename, error=str(exc))
-
-
-def extract_docx(filename: str, content: bytes) -> ParsedDocument:
-    """Extract text from a DOCX file using python-docx."""
-    try:
-        from docx import Document
-
-        doc = Document(io.BytesIO(content))
-        paragraphs: list[str] = []
-        current_section: list[str] = []
-        pages: list[PageContent] = []
-        section_index = 0
-
-        for para in doc.paragraphs:
-            text = para.text.strip()
-            if not text:
-                if current_section:
-                    section_index += 1
-                    pages.append(
-                        PageContent(
-                            page_number=section_index,
-                            text="\n".join(current_section),
-                        )
-                    )
-                    current_section = []
-                continue
-
-            current_section.append(text)
-            paragraphs.append(text)
-
-        if current_section:
-            section_index += 1
-            pages.append(
-                PageContent(
-                    page_number=section_index,
-                    text="\n".join(current_section),
-                )
-            )
-
-        if not pages and paragraphs:
-            pages.append(PageContent(page_number=1, text="\n".join(paragraphs)))
-
-        total_chars = sum(len(p.text) for p in pages)
-
-        return ParsedDocument(
-            filename=filename,
-            pages=pages,
-            total_characters=total_chars,
-        )
-    except Exception as exc:
-        logger.exception("DOCX extraction failed for %s", filename)
-        return ParsedDocument(filename=filename, error=str(exc))
-
-
 def parse_document(filename: str, content: bytes) -> ParsedDocument:
-    """Route to the correct parser based on file extension."""
-    lower = filename.lower()
-    if lower.endswith(".pdf"):
-        return extract_pdf(filename, content)
-    if lower.endswith(".docx"):
-        return extract_docx(filename, content)
-    return ParsedDocument(
-        filename=filename,
-        error=f"Unsupported file type: {filename}. Only PDF and DOCX are accepted.",
-    )
+    """Extract the text of a file. Problems are reported in ``error``, not raised."""
+    extract = _EXTRACTORS.get(filename.lower().rpartition(".")[2])
+    if extract is None:
+        return ParsedDocument(
+            filename=filename, error="Unsupported file type. Only PDF and DOCX are accepted."
+        )
+    try:
+        return ParsedDocument(filename=filename, pages=_within_limits(extract(content)))
+    except _DocumentTooLargeError:
+        logger.warning("document exceeds the processing limits")
+        return ParsedDocument(filename=filename, error=_TOO_LARGE_MESSAGE)
+    except Exception as exc:
+        logger.warning("document extraction failed: error=%s", type(exc).__name__)
+        return ParsedDocument(filename=filename, error=_UNREADABLE_MESSAGE)
+
+
+def _within_limits(pages: Iterator[PageContent]) -> list[PageContent]:
+    accepted: list[PageContent] = []
+    total_characters = 0
+    for page in pages:
+        total_characters += len(page.text)
+        if page.page_number > _MAX_PAGES or total_characters > _MAX_TOTAL_CHARACTERS:
+            raise _DocumentTooLargeError
+        if page.text:
+            accepted.append(page)
+    return accepted
+
+
+def _pdf_pages(content: bytes) -> Iterator[PageContent]:
+    for number, page in enumerate(PdfReader(io.BytesIO(content)).pages, start=1):
+        yield PageContent(page_number=number, text=(page.extract_text() or "").strip())
+
+
+def _docx_sections(content: bytes) -> Iterator[PageContent]:
+    """Yield blocks of text separated by empty paragraphs, tables included.
+
+    DOCX files carry no page numbers, so the ordinal of the block stands in for one.
+    """
+    section: list[str] = []
+    number = 0
+    for block in Document(io.BytesIO(content)).iter_inner_content():
+        text = _table_text(block) if isinstance(block, Table) else _paragraph_text(block)
+        if text:
+            section.append(text)
+        elif section:
+            number += 1
+            yield PageContent(page_number=number, text="\n".join(section))
+            section = []
+    if section:
+        yield PageContent(page_number=number + 1, text="\n".join(section))
+
+
+def _paragraph_text(paragraph: Paragraph) -> str:
+    return paragraph.text.strip()
+
+
+def _table_text(table: Table) -> str:
+    """Render one line per row, with cells separated by a bar."""
+    rows = (" | ".join(cell.text.strip() for cell in row.cells) for row in table.rows)
+    return "\n".join(row for row in rows if row.strip(" |"))
+
+
+_EXTRACTORS: dict[str, Callable[[bytes], Iterator[PageContent]]] = {
+    "pdf": _pdf_pages,
+    "docx": _docx_sections,
+}
