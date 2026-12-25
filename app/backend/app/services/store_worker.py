@@ -1,7 +1,7 @@
 """Child process of ``store_cleanup``, which explains why this is a process of its own.
 
     python -m app.services.store_worker erase <database>
-    python -m app.services.store_worker blank <database> <collection id> ...
+    python -m app.services.store_worker blank <database>    (collection ids on stdin)
 """
 
 from __future__ import annotations
@@ -116,12 +116,12 @@ def _blank_unused_space(folder: Path) -> None:
 
 
 def main() -> None:
-    task, database, *collection_ids = sys.argv[1:]
+    task, database = sys.argv[1:]
     try:
         if task == "erase":
             erase(Path(database))
         else:
-            blank(Path(database), set(collection_ids))
+            blank(Path(database), set(sys.stdin.read().split()))
     except Exception as exc:
         # The message could quote document content.
         sys.exit(type(exc).__name__)

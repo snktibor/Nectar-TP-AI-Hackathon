@@ -7,7 +7,11 @@ import logging
 
 from app.services.agent_orchestrator import purge_expired_audits
 from app.services.session_store import SESSION_TTL, SessionStore
-from app.services.vector_store import delete_expired_documents
+from app.services.vector_store import (
+    delete_expired_documents,
+    finish_ingest,
+    unfinished_sessions,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +36,9 @@ async def purge_expired_data(session_store: SessionStore) -> None:
         collections = await asyncio.to_thread(
             delete_expired_documents, SESSION_TTL, session_store.live_session_ids()
         )
+        for session_id in await asyncio.to_thread(unfinished_sessions):
+            async with session_store.session_lock(session_id):
+                await asyncio.to_thread(finish_ingest, session_id)
     except Exception as exc:
         logger.error("vector retention failed: error=%s", type(exc).__name__)
         return

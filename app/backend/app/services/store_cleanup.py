@@ -41,24 +41,28 @@ def erase_deleted_data(store_path: Path) -> None:
 
     A failure is only logged, because the next retention run tries again.
     """
-    if not _is_on_disk(store_path) or not _cleanup_needed.is_set():
+    if not _is_on_disk(store_path):
         return
     with _cleanup_lock:
+        # Asked inside the lock: whoever waited may find the work done.
+        if not _cleanup_needed.is_set():
+            return
         _cleanup_needed.clear()
         if not _run("erase", store_path):
             _cleanup_needed.set()
 
 
-def blank_unused_index_space(store_path: Path, collection_ids: Iterable[UUID]) -> None:
+def blank_unused_index_space(store_path: Path, collection_ids: Iterable[UUID]) -> bool:
     """Overwrite the unused end of the vector files of freshly stored collections.
 
     ChromaDB writes room for at least 100 vectors and fills the rest with whatever its
     memory held before, which can be text of other documents. Nothing may be added to
-    the collections meanwhile.
+    the collections meanwhile. Returns False when it has to be repeated.
     """
-    ids = [str(collection_id) for collection_id in collection_ids]
-    if ids and _is_on_disk(store_path):
-        _run("blank", store_path, *ids)
+    ids = " ".join(map(str, collection_ids))
+    if not ids or not _is_on_disk(store_path):
+        return True
+    return _run("blank", store_path, ids)
 
 
 def _is_on_disk(store_path: Path) -> bool:
@@ -66,18 +70,22 @@ def _is_on_disk(store_path: Path) -> bool:
     return (store_path / _DATABASE_NAME).is_file()
 
 
-def _run(task: str, store_path: Path, *collection_ids: str) -> bool:
+def _run(task: str, store_path: Path, collection_ids: str = "") -> bool:
     try:
         run_worker(
             "app.services.store_worker",
             task,
             str(store_path.resolve() / _DATABASE_NAME),
-            *collection_ids,
             timeout=_TIMEOUT_SECONDS,
+            stdin=collection_ids.encode(),
         )
     except subprocess.CalledProcessError as exc:
         # The worker only prints the type of the error.
-        logger.error("store cleanup failed: task=%s error=%s", task, exc.stderr.decode().strip())
+        error = exc.stderr.decode(errors="replace").strip()
+        logger.error("store cleanup failed: task=%s error=%s", task, error)
+        return False
+    except OSError as exc:
+        logger.error("store cleanup not started: task=%s error=%s", task, type(exc).__name__)
         return False
     except subprocess.TimeoutExpired:
         logger.error("store cleanup timed out: task=%s", task)

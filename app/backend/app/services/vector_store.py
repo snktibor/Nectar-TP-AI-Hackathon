@@ -17,7 +17,7 @@ from collections.abc import Sequence, Set
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 from uuid import UUID
 
@@ -111,6 +111,10 @@ class _CorpusCache:
 
 _corpus_cache = _CorpusCache(_MAX_CACHED_CORPORA)
 
+# Sessions whose index files may still hold leftover memory.
+_unfinished_sessions: set[UUID] = set()
+_earlier_sessions_listed = Event()
+
 
 def document_collection_name(document_id: UUID) -> str:
     return f"doc_{str(document_id).replace('-', '_')}"
@@ -134,6 +138,7 @@ def store_chunks(
     An earlier version of the same file in the session is replaced, otherwise
     an audit would read both versions. It stays when the new one cannot be stored.
     """
+    _unfinished_sessions.add(session_id)
     client = create_persistent_chroma_client()
     previous_versions = [
         collection
@@ -214,9 +219,35 @@ def _add_chunks(
 
 
 def finish_ingest(session_id: UUID) -> None:
-    """Clear leftover memory from the new index files. Call it after the last ``store_chunks``."""
-    collections = _session_collections(create_persistent_chroma_client(), session_id)
-    blank_unused_index_space(get_settings().chroma_path, [item.id for item in collections])
+    """Clear leftover memory from the new index files. Call it after the last ``store_chunks``.
+
+    A failure does not spoil the ingest: the retention run repeats the call. Nothing else
+    may store documents of the session meanwhile.
+    """
+    try:
+        collections = _session_collections(create_persistent_chroma_client(), session_id)
+        done = blank_unused_index_space(
+            get_settings().chroma_path, [item.id for item in collections]
+        )
+    except Exception as exc:
+        logger.error("finishing an ingest failed: error=%s", type(exc).__name__)
+        return
+    if done:
+        _unfinished_sessions.discard(session_id)
+
+
+def unfinished_sessions() -> set[UUID]:
+    """Sessions that still need ``finish_ingest``.
+
+    The first call includes every stored session, because an earlier process may have
+    stopped in the middle of an ingest.
+    """
+    if not _earlier_sessions_listed.is_set():
+        for collection in create_persistent_chroma_client().list_collections():
+            if session_id := (collection.metadata or {}).get("session_id"):
+                _unfinished_sessions.add(UUID(session_id))
+        _earlier_sessions_listed.set()
+    return _unfinished_sessions.copy()
 
 
 def _session_collections(client: ClientAPI, session_id: UUID) -> list[Collection]:

@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import struct
 from datetime import timedelta
-from threading import Thread
+from threading import Event, Thread
+from time import sleep
 from uuid import UUID, uuid4
 
 import pytest
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
 from app.core.settings import get_settings
-from app.services import store_cleanup, store_worker, vector_store
+from app.services import child_process, store_cleanup, store_worker, vector_store
 from app.services.chroma_client import create_persistent_chroma_client
 from app.services.chunker import TextChunk, chunk_document
+from app.services.retention import purge_expired_data
+from app.services.session_store import SessionStore
 
 # The full-text index stores groups of three characters. "жqx" occurs nowhere else.
 _MARKER = "TITKOS-ADAT-4711 жqx"
@@ -160,6 +163,69 @@ def test_failed_cleanup_is_logged_and_repeated(store, monkeypatch, caplog) -> No
 
     assert vector_store.delete_expired_documents(timedelta(hours=24)) == 0
     assert not _is_on_disk(store, _MARKER)
+
+
+def _refuse_to_start(*_args, **_kwargs):
+    raise BlockingIOError
+
+
+def test_a_cleanup_that_cannot_start_is_repeated(store, monkeypatch) -> None:
+    session_id = uuid4()
+    _store(session_id, _MARKER)
+    with monkeypatch.context() as patch:
+        patch.setattr(child_process.subprocess, "run", _refuse_to_start)
+        assert vector_store.delete_session_documents(session_id) == 1
+    assert _is_on_disk(store, _MARKER)
+
+    assert vector_store.delete_expired_documents(timedelta(hours=24)) == 0
+    assert not _is_on_disk(store, _MARKER)
+
+
+@pytest.mark.asyncio
+async def test_retention_repeats_a_failed_end_of_an_ingest(store, monkeypatch) -> None:
+    session_id = uuid4()
+    with monkeypatch.context() as patch:
+        patch.setattr(child_process.subprocess, "run", _refuse_to_start)
+        _store(session_id, _MARKER)
+    assert session_id in vector_store.unfinished_sessions()
+    # Stands for the leftover memory, which is not there in every run.
+    [vectors] = store.glob("*/length.bin")
+    vectors.write_bytes(vectors.read_bytes()[:-4] + b"rest")
+
+    await purge_expired_data(SessionStore(max_total_bytes=1))
+
+    assert not vectors.read_bytes().endswith(b"rest")
+    assert session_id not in vector_store.unfinished_sessions()
+
+
+def test_sessions_of_an_earlier_process_are_checked_once(store, monkeypatch) -> None:
+    session_id = uuid4()
+    _store(session_id, _MARKER)
+
+    monkeypatch.setattr(vector_store, "_earlier_sessions_listed", Event())
+    assert session_id in vector_store.unfinished_sessions()
+    vector_store.finish_ingest(session_id)
+    assert session_id not in vector_store.unfinished_sessions()
+
+
+def test_waiting_deletions_share_one_cleanup(store, monkeypatch) -> None:
+    runs = []
+
+    def count(task, *_args) -> bool:
+        runs.append(task)
+        sleep(0.2)
+        return True
+
+    monkeypatch.setattr(store_cleanup, "_run", count)
+    (store / "chroma.sqlite3").touch()
+    store_cleanup.mark_deleted_data()
+    threads = [Thread(target=store_cleanup.erase_deleted_data, args=(store,)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert runs == ["erase"]
 
 
 def test_documents_can_be_stored_while_others_are_erased(store) -> None:

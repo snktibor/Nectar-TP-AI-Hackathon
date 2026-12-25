@@ -30,6 +30,8 @@ def test_long_runs_of_letters_do_not_block_the_extraction() -> None:
 
     [triple] = extractor.extract("HIG Services is owned by HIG Group.", "contract")
     assert triple == KnowledgeTriple("HIG Services", "owned_by", "HIG Group")
+    [triple] = extractor.extract("Lista:\n-Acme Kft is owned by HIG Group.", "contract")
+    assert triple.subject == "Acme Kft"
 
 
 def test_chunker_extracts_knowledge_triples() -> None:
