@@ -137,9 +137,8 @@ def store_chunks(
     client = create_persistent_chroma_client()
     previous_versions = [
         collection
-        for collection in client.list_collections()
-        if (metadata := collection.metadata or {}).get("session_id") == str(session_id)
-        and metadata.get("filename") == filename
+        for collection in _session_collections(client, session_id)
+        if collection.metadata.get("filename") == filename
     ]
     if chunks:
         collection = _create_document_collection(
@@ -147,7 +146,6 @@ def store_chunks(
         )
         try:
             _add_chunks(collection, session_id, document_id, chunks)
-            blank_unused_index_space(get_settings().chroma_path, collection.id)
         except Exception:
             _delete_collection(client, collection)
             raise
@@ -211,21 +209,28 @@ def _add_chunks(
             ],
         }
         collection.add(**rows)
-        if len(chunks) < _PERSIST_AFTER:  # Too few to reach the disk, so write them twice.
+        if len(batch) < _PERSIST_AFTER:  # Too few to reach the disk, so write them twice.
             collection.upsert(**rows)
+
+
+def finish_ingest(session_id: UUID) -> None:
+    """Clear leftover memory from the new index files. Call it after the last ``store_chunks``."""
+    collections = _session_collections(create_persistent_chroma_client(), session_id)
+    blank_unused_index_space(get_settings().chroma_path, [item.id for item in collections])
+
+
+def _session_collections(client: ClientAPI, session_id: UUID) -> list[Collection]:
+    return [
+        collection
+        for collection in client.list_collections()
+        if (collection.metadata or {}).get("session_id") == str(session_id)
+    ]
 
 
 def delete_session_documents(session_id: UUID) -> int:
     """Delete every document collection of a session and return their number."""
     client = create_persistent_chroma_client()
-    return _delete_and_erase(
-        client,
-        [
-            collection
-            for collection in client.list_collections()
-            if (collection.metadata or {}).get("session_id") == str(session_id)
-        ],
-    )
+    return _delete_and_erase(client, _session_collections(client, session_id))
 
 
 def delete_expired_documents(max_age: timedelta, live_sessions: Set[UUID] = frozenset()) -> int:

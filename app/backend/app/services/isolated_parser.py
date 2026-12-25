@@ -9,14 +9,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import subprocess
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from app.core.settings import BACKEND_ROOT, get_settings
+from app.core.settings import get_settings
+from app.services.child_process import run_worker
 from app.services.document_parser import (
     TOO_LARGE_MESSAGE,
     UNREADABLE_MESSAGE,
@@ -28,7 +27,6 @@ from app.services.upload_validation import file_extension
 logger = logging.getLogger(__name__)
 
 _MAX_PARALLEL_PARSERS = 3
-_SECRET_NAME_PARTS = ("KEY", "TOKEN", "SECRET", "PASSWORD")
 
 # A pool of its own, so slow documents never block retrieval or deletion.
 _parser_threads = ThreadPoolExecutor(_MAX_PARALLEL_PARSERS, thread_name_prefix="parser")
@@ -65,18 +63,11 @@ def _parse_within(budget: _TimeBudget, filename: str, content: bytes) -> ParsedD
 
 def _run_child(filename: str, content: bytes, timeout: float) -> ParsedDocument:
     try:
-        # Fixed command without a shell. The extension was validated on upload.
-        completed = subprocess.run(  # noqa: S603
-            [sys.executable, "-m", "app.services.parse_worker", file_extension(filename)],
-            input=content,
-            capture_output=True,
-            cwd=BACKEND_ROOT,
-            env=_child_environment(),
-            timeout=timeout,
-            check=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        # The extension was validated on upload.
+        output = run_worker(
+            "app.services.parse_worker", file_extension(filename), timeout=timeout, stdin=content
         )
-        result = json.loads(completed.stdout)
+        result = json.loads(output)
     except subprocess.TimeoutExpired:
         logger.warning("document parsing stopped after %.0f seconds", timeout)
         return ParsedDocument(filename=filename, error=TOO_LARGE_MESSAGE)
@@ -90,12 +81,3 @@ def _run_child(filename: str, content: bytes, timeout: float) -> ParsedDocument:
         pages=[PageContent(number, text) for number, text in result["pages"]],
         error=result["error"],
     )
-
-
-def _child_environment() -> dict[str, str]:
-    """The parser needs no credentials, so it does not get any."""
-    return {
-        name: value
-        for name, value in os.environ.items()
-        if not any(part in name.upper() for part in _SECRET_NAME_PARTS)
-    }

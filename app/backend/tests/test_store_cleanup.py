@@ -11,7 +11,7 @@ import pytest
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
 from app.core.settings import get_settings
-from app.services import store_cleanup, vector_store
+from app.services import store_cleanup, store_worker, vector_store
 from app.services.chroma_client import create_persistent_chroma_client
 from app.services.chunker import TextChunk, chunk_document
 
@@ -42,6 +42,7 @@ def _store(session_id: UUID, marker: str, filename: str = "a.pdf") -> UUID:
     vector_store.store_chunks(
         session_id, document_id, chunks, filename=filename, doc_type="contract"
     )
+    vector_store.finish_ingest(session_id)
     return document_id
 
 
@@ -93,17 +94,21 @@ def test_vector_files_hold_no_memory_of_other_documents(store, chunk_count: int)
     ]
     # ChromaDB reuses freed memory, so the leftovers only show up after earlier work.
     _store(uuid4(), _MARKER)
-    document_id = uuid4()
+    session_id, document_id = uuid4(), uuid4()
     vector_store.store_chunks(
-        uuid4(), document_id, chunks, filename="a.pdf", doc_type="contract"
+        session_id, document_id, chunks, filename="a.pdf", doc_type="contract"
     )
+    vector_store.finish_ingest(session_id)
 
     headers = list(store.glob("*/header.bin"))
     assert len(headers) == 2
+    stored = []
     for header in headers:
         _, _, used, size = struct.unpack_from("<4Q", header.read_bytes(), 4)
+        stored.append(used)
         assert not any((header.parent / "data_level0.bin").read_bytes()[used * size :])
         assert not any((header.parent / "length.bin").read_bytes()[used * 4 :])
+    assert chunk_count in stored  # None of them waits in memory only.
     collection = create_persistent_chroma_client().get_collection(
         vector_store.document_collection_name(document_id),
         embedding_function=_ConstantEmbedding(),
@@ -117,7 +122,7 @@ def test_unknown_vector_file_format_is_reported(tmp_path) -> None:
     (tmp_path / "data_level0.bin").write_bytes(b"x")
 
     with pytest.raises(RuntimeError, match="unknown format"):
-        store_cleanup._blank_unused_space(tmp_path)
+        store_worker._blank_unused_space(tmp_path)
 
 
 def test_a_locked_vector_folder_does_not_keep_the_others(store, monkeypatch) -> None:
@@ -125,22 +130,36 @@ def test_a_locked_vector_folder_does_not_keep_the_others(store, monkeypatch) -> 
     for folder in folders:
         folder.mkdir()
         (folder / "data_level0.bin").write_bytes(b"vector")
-    erase = store_cleanup._erase_folder
+    erase = store_worker._erase_folder
 
     def erase_unless_locked(folder) -> None:
         if folder == folders[0]:
             raise PermissionError
         erase(folder)
 
-    monkeypatch.setattr(store_cleanup, "_erase_folder", erase_unless_locked)
-    session_id = uuid4()
-    _store(session_id, _MARKER)
-    vector_store.delete_session_documents(session_id)
+    _store(uuid4(), _MARKER)
+    with monkeypatch.context() as patch:
+        patch.setattr(store_worker, "_erase_folder", erase_unless_locked)
+        with pytest.raises(OSError, match="1 vector folders"):
+            store_worker.erase(store / "chroma.sqlite3")
     assert [folder.exists() for folder in folders] == [True, False, False]
 
-    monkeypatch.setattr(store_cleanup, "_erase_folder", erase)
-    vector_store.delete_expired_documents(timedelta(hours=24))
+    store_worker.erase(store / "chroma.sqlite3")
     assert not folders[0].exists()
+
+
+def test_failed_cleanup_is_logged_and_repeated(store, monkeypatch, caplog) -> None:
+    session_id = uuid4()
+    _store(session_id, _MARKER)
+    with monkeypatch.context() as patch:
+        patch.setattr(store_cleanup, "_DATABASE_NAME", "broken.sqlite3")
+        (store / "broken.sqlite3").write_bytes(b"no database " * 100)
+        assert vector_store.delete_session_documents(session_id) == 1
+    assert "store cleanup failed: task=erase error=DatabaseError" in caplog.text
+    assert _is_on_disk(store, _MARKER)
+
+    assert vector_store.delete_expired_documents(timedelta(hours=24)) == 0
+    assert not _is_on_disk(store, _MARKER)
 
 
 def test_documents_can_be_stored_while_others_are_erased(store) -> None:

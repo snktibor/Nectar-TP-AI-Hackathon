@@ -25,6 +25,7 @@ def stored(monkeypatch) -> list[str]:
         return [ParsedDocument(name, [PageContent(1, body.decode())]) for name, body in files]
 
     monkeypatch.setattr(ingest_pipeline, "store_chunks", store)
+    monkeypatch.setattr(ingest_pipeline, "finish_ingest", lambda _session_id: None)
     monkeypatch.setattr(ingest_pipeline, "parse_batch", parse)
     return names
 

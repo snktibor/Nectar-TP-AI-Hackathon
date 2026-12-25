@@ -20,7 +20,7 @@ from app.services.document_parser import (
     ParsedDocument,
 )
 from app.services.isolated_parser import parse_batch
-from app.services.vector_store import store_chunks
+from app.services.vector_store import finish_ingest, store_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,10 @@ async def ingest_batch(
     """
     parsed = await parse_batch(files)
     _limit_total_text(parsed)
-    return [
-        await asyncio.to_thread(ingest_document, session_id, len(content), document)
-        for (_, content), document in zip(files, parsed, strict=True)
-    ]
+    try:
+        return [
+            await asyncio.to_thread(ingest_document, session_id, len(content), document)
+            for (_, content), document in zip(files, parsed, strict=True)
+        ]
+    finally:
+        await asyncio.to_thread(finish_ingest, session_id)

@@ -14,7 +14,7 @@ import pytest
 from docx import Document
 
 from app.core.settings import get_settings
-from app.services import document_parser, isolated_parser
+from app.services import child_process, document_parser, isolated_parser
 from app.services.chunker import chunk_document
 from app.services.document_parser import PageContent, parse_document
 from app.services.isolated_parser import parse_batch
@@ -138,7 +138,7 @@ async def test_hanging_parser_is_killed_and_the_request_budget_ends(monkeypatch,
         started.append(options["timeout"])
         return run([sys.executable, "-c", script], **options)
 
-    monkeypatch.setattr(isolated_parser.subprocess, "run", run_hanging_child)
+    monkeypatch.setattr(child_process.subprocess, "run", run_hanging_child)
     monkeypatch.setattr(get_settings(), "parse_timeout_s", 1.0)
 
     parsed = await parse_batch([(f"{index}.docx", b"") for index in range(6)])
@@ -240,4 +240,4 @@ def test_nested_paragraphs_do_not_multiply_the_text() -> None:
 def test_parser_process_gets_no_credentials(monkeypatch) -> None:
     monkeypatch.setenv("NECTAR_ANTHROPIC_API_KEY", "not-a-real-key")
 
-    assert "not-a-real-key" not in isolated_parser._child_environment().values()
+    assert "not-a-real-key" not in child_process._environment_without_secrets().values()
