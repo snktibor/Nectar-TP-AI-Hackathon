@@ -54,7 +54,7 @@ export default function ReportGeneratorModal({
     setDownloadError(null)
     STEPS.forEach((step, index) => {
       elapsed += step.durationMs
-      const timerId = globalThis.setTimeout(() => {
+      const timerId = window.setTimeout(() => {
         if (cancelled) return
         setCompletedCount(index + 1)
       }, elapsed)
@@ -123,7 +123,7 @@ export default function ReportGeneratorModal({
   }
 
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center px-3 py-4 sm:px-4 sm:py-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-3 py-4 sm:px-4 sm:py-6 lg:absolute lg:z-20">
       <button
         type="button"
         aria-label="Riport ablak bezárása"
@@ -131,7 +131,7 @@ export default function ReportGeneratorModal({
         onClick={onClose}
       />
 
-      <div className="relative z-10 max-h-full w-full max-w-2xl overflow-hidden rounded-phantom-card border border-phantom-line bg-phantom-surface">
+      <div className="relative z-10 max-h-full w-full max-w-2xl overflow-y-auto rounded-phantom-card border border-phantom-line bg-phantom-surface">
         <div className="flex items-start justify-between gap-3 border-b border-phantom-line bg-phantom-surface-muted px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <span className={phantomDesign.components.iconBadge}>
@@ -150,7 +150,7 @@ export default function ReportGeneratorModal({
             type="button"
             onClick={onClose}
             aria-label="Riport ablak bezárása"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-phantom-control border border-phantom-line bg-phantom-surface text-phantom-muted transition-phantom duration-phantom-base hover:border-phantom-accent hover:text-phantom-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-phantom-control border border-phantom-line bg-phantom-surface text-phantom-muted transition-phantom duration-phantom-base hover:border-phantom-accent hover:text-phantom-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus"
           >
             <X className="h-4 w-4" />
           </button>

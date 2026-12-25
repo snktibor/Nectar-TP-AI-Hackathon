@@ -43,8 +43,21 @@ def test_build_file_response_rejects_invalid_range() -> None:
             range_header="bytes=30-40",
         )
 
-    assert exc_info.value.status_code == status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE
+    assert exc_info.value.status_code == status.HTTP_416_RANGE_NOT_SATISFIABLE
     assert exc_info.value.headers == {"Content-Range": "bytes */10"}
+
+
+def test_build_file_response_encodes_non_latin1_filenames() -> None:
+    response = build_file_response(
+        payload=b"0123456789",
+        filename="szerz\u0151d\u00e9s.pdf",
+        media_type="application/pdf",
+        range_header=None,
+    )
+
+    assert response.headers["content-disposition"] == (
+        'inline; filename="szerz_d_s.pdf"; filename*=UTF-8\'\'szerz%C5%91d%C3%A9s.pdf'
+    )
 
 
 def test_dataset_fallback_matches_filename_case_insensitively(

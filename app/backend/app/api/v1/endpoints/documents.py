@@ -103,7 +103,7 @@ async def upload_document(
         )
     if size_bytes > _MAX_UPLOAD_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail={
                 "code": "FILE_TOO_LARGE",
                 "message": f"Maximum upload size is {_MAX_UPLOAD_BYTES} bytes.",
@@ -219,7 +219,7 @@ async def ingest_documents(
             )
         if len(payload) > _MAX_INGEST_BYTES:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail={
                     "code": "FILE_TOO_LARGE",
                     "message": f"File '{f.filename}' exceeds {_MAX_INGEST_BYTES} byte limit.",

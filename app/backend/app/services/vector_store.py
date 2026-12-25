@@ -628,6 +628,11 @@ def _add_metadata_triples_to_graph(
         )
 
 
+def _metadata_chunk_index(metadata: dict) -> int:
+    raw = str(metadata.get("chunk_index", 0))
+    return int(raw) if raw.isdigit() else 0
+
+
 def _metadata_uuid(value: object) -> UUID | None:
     try:
         return UUID(str(value))

@@ -18,7 +18,7 @@ interface FloatingPeach {
 
 const MIN_FLOATING_PEACH_COUNT = 44
 const MAX_FLOATING_PEACH_COUNT = 62
-const PEACH_ICON_SRC = '/favicon.ico'
+const PEACH_ICON_SRC = '/peach.webp'
 
 function randomInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min

@@ -37,7 +37,7 @@ export default function EvidenceChip({ chunk, isCrossDoc = false, onClick }: Evi
   )
 
   const baseClasses = [
-    'inline-flex max-w-full flex-wrap items-center gap-1 rounded-phantom-control px-2 py-0.5 text-left',
+    'inline-flex min-h-6 max-w-full flex-wrap items-center gap-1 rounded-phantom-control px-2 py-0.5 text-left',
     'text-[11px] font-medium ring-1 ring-inset',
     colorClasses,
     interactiveClasses,

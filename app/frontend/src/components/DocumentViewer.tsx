@@ -405,7 +405,7 @@ function PdfViewer({
 
       attempts += 1
       timeoutIds.push(
-        globalThis.setTimeout(() => {
+        window.setTimeout(() => {
           requestAnimationFrame(tryHighlight)
         }, HIGHLIGHT_RETRY_DELAY_MS),
       )

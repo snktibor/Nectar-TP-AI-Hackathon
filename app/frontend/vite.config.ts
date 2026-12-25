@@ -15,11 +15,14 @@ export default defineConfig({
             return undefined
           }
 
-          if (id.includes('@react-pdf')) {
-            return 'pdf-report-vendor'
+          // Exact package matches only. A named chunk for the PDF report renderer would
+          // also capture React itself and get preloaded on every page, so it is left to
+          // the automatic splitting behind the lazy-loaded report modal.
+          if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
+            return 'react-vendor'
           }
 
-          if (id.includes('react-pdf') || id.includes('pdfjs-dist')) {
+          if (/node_modules[\\/](react-pdf|pdfjs-dist)[\\/]/.test(id)) {
             return 'pdf-viewer-vendor'
           }
 
@@ -27,11 +30,7 @@ export default defineConfig({
             return 'ui-vendor'
           }
 
-          if (id.includes('react') || id.includes('scheduler')) {
-            return 'react-vendor'
-          }
-
-          return 'vendor'
+          return undefined
         },
       },
     },

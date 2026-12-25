@@ -401,6 +401,7 @@ export default function App(): JSX.Element {
   return (
     <div className={[phantomDesign.layout.page, 'h-screen'].join(' ')}>
       <main className="h-full w-full">
+        <h1 className="sr-only">Nectar TP – Transfer Pricing Audit</h1>
         <DashboardShell
           activeTab={activeTab}
           onTabChange={handleTabChange}

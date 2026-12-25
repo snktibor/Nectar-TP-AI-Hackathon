@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { phantomDesign } from '../../design-system/phantomDesign'
 import type { BackendAuditReport } from '../../lib/backendAudit'
-import ReportGeneratorModal from './ReportGeneratorModal'
+
+// Loaded on first use: the PDF renderer behind the modal is the largest chunk of the app.
+const ReportGeneratorModal = lazy(() => import('./ReportGeneratorModal'))
 
 interface ReportsTabProps {
   readonly auditReport: BackendAuditReport | null
@@ -11,6 +13,7 @@ export default function ReportsTab({ auditReport }: ReportsTabProps): JSX.Elemen
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
 
   const isReady = auditReport !== null
+  const [hasOpenedReport, setHasOpenedReport] = useState(false)
 
   function closeReportModal(): void {
     setIsReportModalOpen(false)
@@ -52,7 +55,10 @@ export default function ReportsTab({ auditReport }: ReportsTabProps): JSX.Elemen
           <button
             type="button"
             disabled={!isReady}
-            onClick={() => setIsReportModalOpen(true)}
+            onClick={() => {
+              setHasOpenedReport(true)
+              setIsReportModalOpen(true)
+            }}
             className={[
               phantomDesign.components.buttonBase,
               'inline-flex h-9 w-full items-center justify-center px-3 text-sm sm:h-8 sm:w-auto sm:px-3 sm:text-xs',
@@ -70,12 +76,14 @@ export default function ReportsTab({ auditReport }: ReportsTabProps): JSX.Elemen
         </div>
       </div>
 
-      {isReady && (
-        <ReportGeneratorModal
-          open={isReportModalOpen}
-          report={auditReport}
-          onClose={closeReportModal}
-        />
+      {isReady && hasOpenedReport && (
+        <Suspense fallback={null}>
+          <ReportGeneratorModal
+            open={isReportModalOpen}
+            report={auditReport}
+            onClose={closeReportModal}
+          />
+        </Suspense>
       )}
     </section>
   )

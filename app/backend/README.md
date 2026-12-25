@@ -49,7 +49,7 @@ Install development dependencies once:
 ```bash
 cd app/backend
 source .venv/Scripts/activate
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements.txt ruff
 ```
 
 Run test suite:

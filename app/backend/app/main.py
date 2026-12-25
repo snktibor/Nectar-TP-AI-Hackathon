@@ -8,6 +8,8 @@ envelope defined in `app.models.schemas.ApiResponse`.
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -50,6 +52,20 @@ def _envelope_error(
     return JSONResponse(status_code=http_status, content=jsonable_encoder(body))
 
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Re-bind uvicorn / httpx loggers AFTER uvicorn has applied its own log
+    # config. configure_logging() at module import time truncated the file
+    # and set propagate=True, but uvicorn injects its own handlers between
+    # import and startup which can re-detach our file handler. Re-binding on
+    # startup wins the race deterministically — does NOT truncate the file.
+    rebind_external_loggers()
+    logger.info(
+        "FastAPI startup complete — log file is being written by AutoFlushFileHandler"
+    )
+    yield
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
 
@@ -61,19 +77,8 @@ def create_app() -> FastAPI:
             "pipeline. All responses follow a standardized envelope: "
             "{success, data, error, meta}."
         ),
+        lifespan=_lifespan,
     )
-
-    # Re-bind uvicorn / httpx loggers AFTER uvicorn has applied its own log
-    # config. configure_logging() at module import time truncated the file
-    # and set propagate=True, but uvicorn injects its own handlers between
-    # import and startup which can re-detach our file handler. Re-binding on
-    # startup wins the race deterministically — does NOT truncate the file.
-    @app.on_event("startup")
-    async def _rebind_loggers() -> None:
-        rebind_external_loggers()
-        logger.info(
-            "FastAPI startup complete — log file is being written by AutoFlushFileHandler"
-        )
 
     # CORS: explicit allowlist to avoid wildcard origin exposure.
     app.add_middleware(
@@ -137,7 +142,7 @@ def create_app() -> FastAPI:
         return _envelope_error(
             code="VALIDATION_ERROR",
             message="Request payload failed validation.",
-            http_status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            http_status=status.HTTP_422_UNPROCESSABLE_CONTENT,
             details={"errors": jsonable_encoder(exc.errors())},
         )
 

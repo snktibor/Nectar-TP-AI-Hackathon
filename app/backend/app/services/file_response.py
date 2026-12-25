@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import HTTPException, status
 from fastapi.responses import Response
@@ -24,7 +25,7 @@ def build_file_response(
     byte_range = parse_byte_range(range_header, len(payload))
     if byte_range is None:
         raise HTTPException(
-            status_code=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE,
+            status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
             detail={"code": "INVALID_RANGE", "message": "Requested byte range is not satisfiable."},
             headers={"Content-Range": f"bytes */{len(payload)}"},
         )
@@ -74,10 +75,19 @@ def parse_byte_range(range_header: str, size_bytes: int) -> tuple[int, int] | No
 
 
 def _file_response_headers(filename: str, size_bytes: int) -> dict[str, str]:
-    safe_filename = Path(filename).name.replace('"', "")
     return {
         "Accept-Ranges": "bytes",
         "Cache-Control": _FILE_CACHE_CONTROL,
-        "Content-Disposition": f'inline; filename="{safe_filename}"',
+        "Content-Disposition": _inline_disposition(filename),
         "Content-Length": str(size_bytes),
     }
+
+
+def _inline_disposition(filename: str) -> str:
+    """Build the header so non-ASCII names (e.g. Hungarian "ő") do not break latin-1 encoding."""
+    safe_name = "".join(c for c in Path(filename).name if c.isprintable() and c != '"')
+    ascii_name = safe_name.encode("ascii", "replace").decode().replace("?", "_")
+    disposition = f'inline; filename="{ascii_name}"'
+    if ascii_name != safe_name:
+        disposition += f"; filename*=UTF-8''{quote(safe_name, safe='')}"
+    return disposition
