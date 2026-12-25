@@ -1,29 +1,13 @@
-import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
-import { contentSecurityPolicy } from './csp.ts'
-
-/** Build only: the dev server needs inline scripts and a websocket for hot reload. */
-function contentSecurityPolicyPlugin(apiBaseUrl: string): Plugin {
-  return {
-    name: 'content-security-policy',
-    apply: 'build',
-    transformIndexHtml: () => [
-      {
-        tag: 'meta',
-        attrs: {
-          'http-equiv': 'Content-Security-Policy',
-          content: contentSecurityPolicy(apiBaseUrl),
-        },
-        injectTo: 'head-prepend',
-      },
-    ],
-  }
-}
+import { contentSecurityPolicyPlugin } from './csp.ts'
+import { pdfjsAssetsPlugin } from './pdfjsAssets.ts'
 
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     contentSecurityPolicyPlugin(loadEnv(mode, import.meta.dirname).VITE_API_BASE_URL ?? ''),
+    pdfjsAssetsPlugin(),
   ],
   optimizeDeps: {
     include: ['react-pdf', '@react-pdf/renderer'],

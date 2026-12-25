@@ -7,8 +7,9 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { phantomDesign } from '../design-system/phantomDesign'
-import { buildExecutiveStats, formatCompactForint } from '../lib/analysisInsights'
-import type { BackendAuditReport } from '../lib/backendAudit'
+import { buildExecutiveStats } from '../lib/analysisInsights'
+import type { ExposureEstimate } from '../lib/auditRun'
+import { formatHuf, type BackendAuditReport } from '../lib/backendAudit'
 import { REQUIRED_DOCUMENT_COUNT } from '../lib/requiredDocuments'
 
 interface StatTile {
@@ -19,17 +20,26 @@ interface StatTile {
   readonly className: string
 }
 
-function buildTiles(report: BackendAuditReport, successfulDocumentCount: number): StatTile[] {
+function describeExposure(exposure: ExposureEstimate): string {
+  if (exposure.status === 'ready') {
+    // Plain spaces let a long amount wrap, but only between its groups of digits.
+    return formatHuf(exposure.maxTotalHuf).replace(/\s/g, ' ')
+  }
+  return exposure.status === 'loading' ? 'Betöltés…' : 'Nincs adat'
+}
+
+function buildTiles(
+  report: BackendAuditReport,
+  exposure: ExposureEstimate,
+  successfulDocumentCount: number,
+): StatTile[] {
   const stats = buildExecutiveStats(report)
   return [
     {
       icon: AlertCircle,
       label: 'Becsült NAV-kitettség',
-      hint: 'A dokumentumok közti összegeltérés alapján',
-      value:
-        stats.estimatedNavExposureFt === null
-          ? 'Nincs adat'
-          : formatCompactForint(stats.estimatedNavExposureFt),
+      hint: 'Legrosszabb eset, a PDF riport végösszege',
+      value: describeExposure(exposure),
       className: 'border-phantom-accent/30 bg-phantom-accent-soft text-phantom-accent-text',
     },
     {
@@ -75,11 +85,13 @@ function buildTiles(report: BackendAuditReport, successfulDocumentCount: number)
 
 interface AnalysisReadyViewProps {
   readonly report: BackendAuditReport | null
+  readonly exposure: ExposureEstimate
   readonly successfulDocumentCount: number
 }
 
 export default function AnalysisReadyView({
   report,
+  exposure,
   successfulDocumentCount,
 }: AnalysisReadyViewProps): JSX.Element {
   return (
@@ -95,8 +107,8 @@ export default function AnalysisReadyView({
         </p>
 
         {report && (
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {buildTiles(report, successfulDocumentCount).map(
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+            {buildTiles(report, exposure, successfulDocumentCount).map(
               ({ icon: Icon, label, hint, value, className }) => (
                 <article
                   key={label}

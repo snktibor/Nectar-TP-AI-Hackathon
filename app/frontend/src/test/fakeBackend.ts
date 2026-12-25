@@ -4,6 +4,7 @@ import {
   AUDIT_TASK_ID,
   createAuditStatus,
   createDocument,
+  createEnterprisePayload,
   createIngestResponse,
   createReport,
   SESSION_ID,
@@ -77,6 +78,7 @@ export function installFakeBackend(): FakeBackend {
   )
   on('GET /audits/status/', () => success(createAuditStatus()))
   on('GET /audits/results/', () => success(createReport()))
+  on('GET /reports/enterprise/', () => success(createEnterprisePayload()))
 
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}): Promise<Response> => {
     const request: FakeRequest = {

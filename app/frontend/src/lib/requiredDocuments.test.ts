@@ -46,13 +46,36 @@ describe('findClassificationIssues', () => {
     expect(findReplaceableSlots(issues)).toEqual([4])
   })
 
-  it('lists a document with two problems only once for replacement', () => {
-    const documents = [
-      ...createRequiredDocuments().slice(0, 4),
-      createDocument({ filename: 'copy.pdf', detected_type: 'local_file', confidence: 0.5 }),
-    ]
-    const issues = findClassificationIssues(documents)
-    expect(issues).toHaveLength(3)
-    expect(findReplaceableSlots(issues)).toEqual([4])
+  describe.each<[string, Partial<IngestedDocument>, string]>([
+    ['a doubtful copy', { filename: 'copy.pdf', confidence: 0.5 }, 'file_low_confidence'],
+    ['a report made by this app', { filename: 'TP_Report.pdf' }, 'file_generated_report'],
+  ])('with %s of a good file', (_, changes, kind) => {
+    const copy = createDocument({ detected_type: 'local_file', ...changes })
+    const withoutInvoice = createRequiredDocuments().slice(0, 4)
+
+    it.each([
+      ['before', [copy, ...withoutInvoice], 0],
+      ['after', [...withoutInvoice, copy], 4],
+    ])('replaces only the copy when it comes %s the good file', (_order, documents, copySlot) => {
+      const issues = findClassificationIssues(documents)
+      expect(issues).toEqual([
+        expect.objectContaining({ kind, slot: copySlot }),
+        { kind: 'missing_required', requiredType: 'invoice' },
+      ])
+      expect(findReplaceableSlots(issues)).toEqual([copySlot])
+    })
+  })
+
+  it('names the type that only a report made by this app would cover', () => {
+    const documents = withChange(4, { filename: 'TP_Report.pdf', detected_type: 'invoice' })
+    expect(findClassificationIssues(documents)).toEqual([
+      { kind: 'file_generated_report', slot: 4, filename: 'TP_Report.pdf' },
+      { kind: 'missing_required', requiredType: 'invoice' },
+    ])
+  })
+
+  it('asks only once for a better file of a doubtful type', () => {
+    const issues = findClassificationIssues(withChange(4, { confidence: 0.5 }))
+    expect(issues.map(({ kind }) => kind)).toEqual(['file_low_confidence'])
   })
 })

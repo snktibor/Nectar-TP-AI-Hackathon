@@ -24,15 +24,15 @@ React + Vite + TypeScript frontend for a transfer pricing documentation consiste
 3. **Document Ingestor** — drag-drop batch PDF/DOCX feltöltés, maximum 5 fájl, ingest csak pontosan 5 fájl esetén, plusz egyenkénti vagy tömeges csere hiányzó vagy duplikált kötelező kategóriákhoz; a kihagyott fájlokat a felület névvel és okkal jelzi
 	- Generált TP-riport fájlok (`*TP_Report*`, `*Megfelelosegi_Jelentes*`) nem tekinthetők forrásdokumentumnak, mindig cserélni kell őket.
 	- A kötelező kategóriába sorolt, de 80% alatti klasszifikációs bizalmú dokumentumok blokkoltak: kötelező a fájlcsere, és ilyen készlettel az audit nem indítható.
-4. **Classification Validation** — kötelező kategóriák ellenőrzése (`master_file`, `local_file`, `contract`, `benchmark_study`, `invoice`) részletes hibaokokkal és cserélhető fájlok állapotkezelésével
+4. **Classification Validation** — kötelező kategóriák ellenőrzése (`master_file`, `local_file`, `contract`, `benchmark_study`, `invoice`) részletes hibaokokkal és cserélhető fájlok állapotkezelésével; duplikátumnak csak önmagukban hibátlan dokumentumok számítanak, így a bizonytalan másolat cserélendő, nem a jó fájl
 5. **Ingest Progress + Results** — explicit loading/success/error/warning állapotok, per-dokumentum klasszifikációs kártyák; kész állapotban a feltöltési útmutató és formátum badge eltűnik, csak a feldolgozási összegzés és dokumentumlista marad.
-6. **Re-upload Flow** — kész állapotban az `Újrakezdés` művelet a kategória státusz mellett törli a dokumentumokat a backendről, és visszaállítja az üres feltöltési állapotot (file pickert nem nyit)
+6. **Re-upload Flow** — feldolgozott dokumentumoknál (hibás készletnél is) az `Újrakezdés` művelet a kategória státusz mellett törli a dokumentumokat a backendről, és visszaállítja az üres feltöltési állapotot (file pickert nem nyit)
 7. **Analysis Workspace** — backend audit indítás, státusz polling, majd riport betöltés (`start` → `status` → `results`)
 8. **Completed Report Tabs** — megállapítások, ügynök futások, telemetria
 9. **Finding Cards** — severity mellett finding-csoport badge jelenik meg (`Konzisztencia hibák`, `Benchmark kockázatok`, `Hiányzó elemek`), működő forráshivatkozással és evidence művelettel.
-10. **Enterprise PDF Report** — a `Riport` nézet a `GET /api/v1/reports/enterprise/{id}` adataiból kliensoldali, 20+ oldalas `@react-pdf/renderer` PDF-et generál, valós előrehaladással, középre igazított `PDF letöltés` CTA-val, hiba esetén `Újrapróbálás` gombbal; a PDF minden oldalán bizalmassági lábléc és oldalszám van.
-11. **Executive Summary Grid** — a bal oldali Analízis panel a kész futás után dinamikus 2x3 statisztika-gridet jelenít meg valós report adatokból (becsült NAV-kitettség, összes finding, benchmark túllépés, kritikus findingok, sikeres ágensfutások, dokumentum lefedettség)
-12. **Document Evidence Viewer** — PDF hivatkozások céloldal-first renderrel, gyors oldalbetöltéssel és best-effort quote highlighttal; a jogszabályok PDF-jét a backend szolgálja ki (`GET /api/v1/legal-sources/{source_id}/file`), DOCX fájlnál tájékoztató szöveg jelenik meg
+10. **Enterprise PDF Report** — a `Riport` nézet a `GET /api/v1/reports/enterprise/{id}` adataiból kliensoldali, 20+ oldalas `@react-pdf/renderer` PDF-et generál, valós előrehaladással, középre igazított `PDF letöltés` CTA-val, hiba esetén `Újrapróbálás` gombbal; a PDF minden oldalán bizalmassági lábléc és oldalszám van, és csak a mock futást nevezi mock adatnak (`agent_runs[].model`).
+11. **Executive Summary Grid** — a bal oldali Analízis panel a kész futás után dinamikus 2x3 statisztika-gridet jelenít meg valós report adatokból (becsült NAV-kitettség, összes finding, benchmark túllépés, kritikus findingok, sikeres ágensfutások, dokumentum lefedettség); a becsült NAV-kitettség a PDF riport végösszege (`financial_estimate.max_total_huf`), sikertelen lekérésnél `Nincs adat`
+12. **Document Evidence Viewer** — PDF hivatkozások céloldal-first renderrel, gyors oldalbetöltéssel és best-effort quote highlighttal; új ablakméretnél az olvasott rész a helyén marad; a jogszabályok PDF-jét a backend szolgálja ki (`GET /api/v1/legal-sources/{source_id}/file`), DOCX fájlnál tájékoztató szöveg jelenik meg
 
 ## Critical Rules
 
@@ -54,10 +54,11 @@ React + Vite + TypeScript frontend for a transfer pricing documentation consiste
 - **One session per ingest:** every ingest sends the full set of 5 files under a new session id, so the backend session holds exactly the documents on screen. The previous session is deleted only after the new ingest succeeded or on `Újrakezdés`, because deleting a session also deletes its report.
 - Map ingest results to the files by position, never by name: the backend may change a filename.
 - Backend error messages are English and for developers. The user sees the Hungarian text that `src/lib/api.ts` chooses by error code, then by HTTP status. Uploads are never retried automatically.
-- **Content Security Policy:** `csp.ts` is written into the production build. No inline scripts and no other origins; `'wasm-unsafe-eval'` and `data:` are needed by the PDF engine.
+- **Content Security Policy:** `csp.ts` is written into the production build. No inline scripts and no other origins; `'wasm-unsafe-eval'` and `data:` are needed by the PDF engine. A build without `VITE_API_BASE_URL` prints a warning, because the policy then has to allow port 8000 of every host.
 - **Untrusted text:** filenames, quotes, and finding texts are rendered as React text only. Never use `dangerouslySetInnerHTML`, and never turn a backend URL into a link without checking that it is http(s).
-- **Lazy PDF code:** import the viewer and the report renderer only through `loadPdfViewer.ts` and `loadReportRenderer.ts`. Do not give the PDF libraries a named chunk in `vite.config.ts`, that puts them into the first page load.
-- The page tables in `src/lib/legalPages.ts` belong to the PDFs in `app/backend/rulesets/`. `legalPages.test.ts` fails when a source file changes and the tables do not.
+- **Lazy PDF code:** import the viewer and the report renderer only through `loadPdfViewer.ts` and `loadReportRenderer.ts`. Do not give the PDF libraries a named chunk in `vite.config.ts`, that puts them into the first page load. `pdfjsAssets.ts` copies the parts of pdf.js that only some documents need (JPEG 2000, character maps, standard fonts) from the installed package into the build.
+- **Texts of the PDF report:** the report font does not have every sign and the renderer prints a wrong letter for a missing one. `renderReportPdf.tsx` replaces such signs in the backend's texts; fixed texts must do without them.
+- The page tables in `src/lib/legalPages.ts` belong to the PDFs in `app/backend/rulesets/`. `legalPages.test.ts` fails when a source file changes and the tables do not, `legalDocs.test.ts` when a reference of `official_sources.json` does not open its document and page.
 - The end-to-end specs share the rate limits of one backend (3 ingests and 2 audit starts per minute). Use the stubs of `e2e/support/stubs.ts` for further cases.
 - Sidebar menu interactions are intentionally local-state only; they must not navigate until routing specs are approved.
 - Keep `Analízis` and `Riport` as separate menu states while preserving existing internal card design tokens in both views.
@@ -69,7 +70,7 @@ React + Vite + TypeScript frontend for a transfer pricing documentation consiste
 
 - `src/App.tsx`: root composition of the workspace; which document or citation is open.
 - `src/hooks/useDocumentIngest.ts`: document set, replacement, and backend session lifecycle.
-- `src/hooks/useAuditRun.ts` and `src/lib/auditRun.ts`: audit start and polling, one request at a time, with retries for short outages.
+- `src/hooks/useAuditRun.ts` and `src/lib/auditRun.ts`: audit start and polling, one request at a time, with retries for short outages, then the exposure estimate of the report.
 - `src/hooks/useReportFile.ts`: preparation of the PDF report and its object URL.
 - `src/hooks/useLazyModule.ts`, `src/hooks/useModalDialog.ts`: lazy code with retry, focus and scroll handling of dialogs.
 - `src/components/DocumentIngestor.tsx` and `src/components/ingest/`: strict 5-file intake, classification issue diagnostics, targeted/bulk replacement, processed-state summary, and `Újrakezdés` reset action.
@@ -85,7 +86,7 @@ React + Vite + TypeScript frontend for a transfer pricing documentation consiste
 - `src/components/report/ReportGeneratorModal.tsx`: progress and download of the PDF report.
 - `src/components/report/EnterpriseReportPdfDocument.tsx`, `ReportPrimitives.tsx`, `reportStyles.ts`, `renderReportPdf.tsx`: printable React-PDF report document with executive, risk, finding, remediation, legal, and disclaimer sections.
 - `src/lib/api.ts` and `src/lib/backendClient.ts`: envelope handling with Hungarian error texts, and the typed backend calls.
-- `src/lib/backendAudit.ts`: typed audit DTOs, stage/severity formatting, and agent label constants.
+- `src/lib/backendAudit.ts`: typed audit DTOs, stage/severity/forint formatting, and agent label constants.
 - `src/lib/requiredDocuments.ts` and `src/lib/fileSelection.ts`: required categories, audit readiness, and the rules for adding or replacing files.
 - `src/lib/citations.ts`: backend evidence page label formatting and conversion to PDF viewer page indexes.
 - `src/lib/legalDocs.ts` and `src/lib/legalPages.ts`: legal reference texts resolved to a source, a page, and a text to highlight.
@@ -94,6 +95,7 @@ React + Vite + TypeScript frontend for a transfer pricing documentation consiste
 - `src/lib/documentDisplay.ts`: document-type labels, confidence threshold, and generated-report filenames.
 - `src/lib/enterpriseReport.ts`: printable texts and helpers for the report data of the backend.
 - `src/test/`: fixtures, fake backend, and PDF text reader of the unit tests.
+- `vite.config.ts`, `csp.ts`, `pdfjsAssets.ts`: production build with its Content Security Policy and the on-demand files of pdf.js.
 - `e2e/` and `playwright.config.ts`: end-to-end specs against the production build and the mock-mode backend.
 - `public/robots.txt`, `public/sitemap.xml`, `public/manifest.webmanifest`: SEO discoverability and web app metadata baseline.
 

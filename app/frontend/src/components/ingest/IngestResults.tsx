@@ -37,17 +37,15 @@ export default function IngestResults({
           Feldolgozva: {successfulCount}/{documents.length}
         </p>
         <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:justify-end">
-          {!hasIssues && (
-            <button
-              type="button"
-              onClick={onRestart}
-              className={`${phantomDesign.components.buttonQuiet} h-7 gap-1 px-2.5 max-[359px]:h-6 max-[359px]:px-2 max-[359px]:text-[11px]`}
-              title="Feltöltési folyamat újrakezdése"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Újrakezdés</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onRestart}
+            className={`${phantomDesign.components.buttonQuiet} h-7 gap-1 px-2.5 max-[359px]:h-6 max-[359px]:px-2 max-[359px]:text-[11px]`}
+            title="Feltöltési folyamat újrakezdése"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Újrakezdés</span>
+          </button>
           <StatusPill tone={hasIssues ? 'danger' : 'success'}>
             {hasIssues ? 'Kategória hiba' : 'Kategóriák rendben'}
           </StatusPill>

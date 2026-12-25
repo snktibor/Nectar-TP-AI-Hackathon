@@ -12,9 +12,11 @@ import {
 } from './test/fakeBackend'
 import {
   createAuditStatus,
+  createConsistencyError,
   createDocument,
   createFile,
   createIngestResponse,
+  createReport,
   createRequiredDocuments,
   REQUIRED_FILENAMES,
 } from './test/fixtures'
@@ -151,6 +153,11 @@ describe('documents that need replacement', () => {
   const withDuplicate = [...createRequiredDocuments().slice(0, 4), duplicate]
   const uploadedFiles = [...requiredFiles.slice(0, 4), createFile('copy.pdf')]
 
+  function lastSentFilenames(): string[] {
+    const { body } = backend.requests.filter(({ path }) => path === '/documents/ingest').slice(-1)[0]
+    return ((body as FormData).getAll('files') as File[]).map(({ name }) => name)
+  }
+
   async function uploadWithDuplicate(): Promise<void> {
     answerIngestWith(withDuplicate)
     await uploadFiles(uploadedFiles)
@@ -168,15 +175,37 @@ describe('documents that need replacement', () => {
     expect(await screen.findByRole('tab', { name: 'Megállapítások' })).toBeVisible()
 
     const [oldSession, newSession] = ingestedSessions(backend)
-    const lastIngest = backend.requests.filter(({ path }) => path === '/documents/ingest')[1]
-    const sentFiles = (lastIngest.body as FormData).getAll('files') as File[]
-    expect(sentFiles.map(({ name }) => name)).toEqual(REQUIRED_FILENAMES)
+    expect(lastSentFilenames()).toEqual(REQUIRED_FILENAMES)
     expect(newSession).not.toBe(oldSession)
     expect(backend.calls().filter((call) => call.startsWith('DELETE'))).toEqual([
       `DELETE /documents/${oldSession}`,
     ])
     const start = backend.requests.find(({ path }) => path === '/audits/start')
     expect(start?.body).toBe(JSON.stringify({ session_id: newSession }))
+  })
+
+  it('keeps a good file when a doubtful copy of it comes first', async () => {
+    const [invoiceName, goodNames] = [REQUIRED_FILENAMES[4], REQUIRED_FILENAMES.slice(0, 4)]
+    const copy = createDocument({ filename: 'copy.pdf', detected_type: 'local_file', confidence: 0.6 })
+    answerIngestWith([copy, ...createRequiredDocuments().slice(0, 4)])
+    await uploadFiles([createFile('copy.pdf'), ...requiredFiles.slice(0, 4)])
+    await screen.findByText('Kategória hiba')
+    expect(screen.getAllByRole('button', { name: /^Fájl csere: / })).toHaveLength(1)
+
+    answerIngestWith(createRequiredDocuments())
+    await selectFiles([createFile(invoiceName)])
+
+    expect(await screen.findByRole('tab', { name: 'Megállapítások' })).toBeVisible()
+    expect(lastSentFilenames()).toEqual([invoiceName, ...goodNames])
+  })
+
+  it('can be dropped by starting again', async () => {
+    await uploadWithDuplicate()
+    await user.click(screen.getByRole('button', { name: 'Újrakezdés' }))
+
+    expect(screen.getByRole('heading', { name: 'Dokumentum feltöltés' })).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(backend.calls()).toContain(`DELETE /documents/${ingestedSessions(backend)[0]}`)
   })
 
   it('keeps the old session when the corrected set cannot be uploaded', async () => {
@@ -270,6 +299,56 @@ describe('audit', () => {
     const pollCount = countCalls('GET /audits/status/')
     await new Promise((resolve) => setTimeout(resolve, 1800))
     expect(countCalls('GET /audits/status/')).toBe(pollCount)
+  })
+})
+
+describe('summary', () => {
+  function exposureTile(): HTMLElement {
+    const tile = screen.getByText('Becsült NAV-kitettség').closest('article')
+    if (tile === null) throw new Error('A statistic has to be an article.')
+    return tile
+  }
+
+  it('shows the exposure that the backend estimated, not an amount from the findings', async () => {
+    const descriptions = [
+      '5.000.000 Ft eltérés van a licencdíjnál.',
+      '120.000.000 Ft eltérés van a szolgáltatási díjnál.',
+      '600.000.000 Ft eltérés van a kölcsönnél.',
+      '50.000.000 HUF eltérés van a kamatnál.',
+    ]
+    const report = createReport({
+      consistency_errors: descriptions.map((description, index) =>
+        createConsistencyError({ error_id: `error-${index}`, description }),
+      ),
+    })
+    backend.on('GET /audits/results/', () => success(report))
+    await uploadFiles()
+    await screen.findByRole('tab', { name: 'Megállapítások' })
+    await openTab('Analízis')
+
+    // Plain spaces: at a no-break space the browser would rather split a group of digits.
+    await waitFor(() => expect(exposureTile().textContent).toContain('131 718 100 Ft'))
+    expect(countCalls('GET /reports/enterprise/')).toBe(1)
+  })
+
+  it('keeps the results when the estimate cannot be loaded', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    backend.on('GET /reports/enterprise/', () => failure(404, null))
+    await uploadFiles()
+    expect(await screen.findByRole('tab', { name: 'Megállapítások' })).toBeVisible()
+    await openTab('Analízis')
+
+    await waitFor(() => expect(exposureTile()).toHaveTextContent('Nincs adat'))
+    expect(screen.getByText('Összes megállapítás').closest('article')).toHaveTextContent('3')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the results while the estimate is still on its way', async () => {
+    backend.on('GET /reports/enterprise/', () => new Promise(() => undefined))
+    await uploadFiles()
+    expect(await screen.findByRole('tab', { name: 'Megállapítások' })).toBeVisible()
+    await openTab('Analízis')
+    expect(exposureTile()).toHaveTextContent('Betöltés…')
   })
 })
 

@@ -1,5 +1,7 @@
 import { StyleSheet } from '@react-pdf/renderer'
 
+export const REPORT_FONT = 'Roboto'
+
 const BODY_LINE_HEIGHT = 1.45
 
 /**
@@ -12,7 +14,7 @@ export const styles = StyleSheet.create({
     paddingRight: 38,
     paddingBottom: 44,
     paddingLeft: 38,
-    fontFamily: 'Roboto',
+    fontFamily: REPORT_FONT,
     color: '#111827',
     backgroundColor: '#ffffff',
     fontSize: 10,

@@ -11,12 +11,12 @@ interface PdfPageProps {
   readonly index: number
   readonly pageCount: number
   readonly width: number
-  /** Keeps the place of the page until it is drawn. */
-  readonly height: number
+  /** Height for each unit of the width. It keeps the place of the page until it is drawn. */
+  readonly aspectRatio: number
   /** Set on the page that the viewer has to show, null on the others. */
   readonly citation: CitationTarget | null
   readonly scrollerRef: RefObject<HTMLElement>
-  /** Receives the height of the cited page for each unit of its width. */
+  /** Receives the aspect ratio of the cited page. */
   readonly onAspectRatio: (aspectRatio: number) => void
 }
 
@@ -25,7 +25,7 @@ export default function PdfPage({
   index,
   pageCount,
   width,
-  height,
+  aspectRatio,
   citation,
   scrollerRef,
   onAspectRatio,
@@ -34,6 +34,7 @@ export default function PdfPage({
   const [isNearView, setIsNearView] = useState(false)
   const [textLayerVersion, setTextLayerVersion] = useState(0)
   const isCited = citation !== null
+  const height = width * aspectRatio
 
   useEffect(() => {
     if (pageRef.current === null) return undefined
@@ -45,10 +46,12 @@ export default function PdfPage({
     return () => observer.disconnect()
   }, [scrollerRef])
 
+  // The real aspect ratio moves the pages once, when the cited one is loaded. A new width moves
+  // them too, but then the viewer keeps the page that the user is reading.
   useEffect(() => {
     if (citation === null || pageRef.current === null) return
     scrollerRef.current?.scrollTo({ top: pageRef.current.offsetTop - SCROLL_GAP_PX })
-  }, [citation, height, scrollerRef])
+  }, [citation, aspectRatio, scrollerRef])
 
   // The text layer is built again when the width changes, which drops the marks.
   useEffect(() => {

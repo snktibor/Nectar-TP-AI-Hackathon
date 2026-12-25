@@ -82,6 +82,7 @@ export default function App(): JSX.Element {
       return (
         <AnalysisReadyView
           report={audit.report}
+          exposure={audit.exposure}
           successfulDocumentCount={documents.filter(({ status }) => status === 'success').length}
         />
       )

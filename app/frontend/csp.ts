@@ -1,4 +1,9 @@
-/** Where the API is when `VITE_API_BASE_URL` is not set: port 8000 of the host of the page. */
+import type { Plugin } from 'vite'
+
+/**
+ * Without `VITE_API_BASE_URL` the API is on port 8000 of the host of the page. The build does
+ * not know that host, and a policy cannot say "the same host, but another port".
+ */
 const DEFAULT_API_SOURCE = '*:8000'
 
 function apiSource(apiBaseUrl: string): string {
@@ -24,4 +29,30 @@ export function contentSecurityPolicy(apiBaseUrl: string): string {
   return Object.entries(directives)
     .map(([name, sources]) => `${name} ${sources}`)
     .join('; ')
+}
+
+/** Build only: the dev server needs inline scripts and a websocket for hot reload. */
+export function contentSecurityPolicyPlugin(apiBaseUrl: string): Plugin {
+  return {
+    name: 'content-security-policy',
+    apply: 'build',
+    buildStart() {
+      if (apiBaseUrl.trim() === '') {
+        this.warn(
+          `VITE_API_BASE_URL is not set, so the page may send requests to ${DEFAULT_API_SOURCE}, ` +
+            'which is every host. Set it to allow only the host of the API.',
+        )
+      }
+    },
+    transformIndexHtml: () => [
+      {
+        tag: 'meta',
+        attrs: {
+          'http-equiv': 'Content-Security-Policy',
+          content: contentSecurityPolicy(apiBaseUrl),
+        },
+        injectTo: 'head-prepend',
+      },
+    ],
+  }
 }

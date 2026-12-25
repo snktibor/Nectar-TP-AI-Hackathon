@@ -12,11 +12,14 @@ import {
   submitFiles,
 } from './support/app'
 import { ALL_SAMPLE_DOCUMENTS } from './support/documents'
-import { API_URL } from './support/servers'
+import { API_URL, APP_URL } from './support/servers'
 import { expect, test, watchForProblems } from './support/test'
 
 // One upload and one audit serve all tests of this file, see the rate limits in the config.
 test.describe.configure({ mode: 'serial' })
+
+/** Worst case of the sample audit, which the app and the PDF report have to state alike. */
+const MAX_EXPOSURE = '131 718 100 Ft'
 
 let page: Page
 let problems: string[]
@@ -155,10 +158,15 @@ test('a legal reference opens the cited paragraph of the law', async () => {
   await page.getByRole('button', { name: 'PDF nézet bezárása' }).click()
 })
 
+test('ordinary documents need no optional part of the PDF engine', () => {
+  expect(countRequests(`GET ${APP_URL}/assets/PdfViewer-`)).toBeGreaterThan(0)
+  expect(countRequests(`GET ${APP_URL}/assets/pdfjs-`)).toBe(0)
+})
+
 test('the summary is calculated from the report', async () => {
   await menuButton(page, 'Analízis').click()
   const tiles = {
-    'Becsült NAV-kitettség': '5 M Ft',
+    'Becsült NAV-kitettség': MAX_EXPOSURE,
     'Összes megállapítás': '9',
     'IQR feletti eltérés': '+8,2%',
     'Kritikus finding': '4',
@@ -168,6 +176,23 @@ test('the summary is calculated from the report', async () => {
   for (const [label, value] of Object.entries(tiles)) {
     await expect(page.getByRole('article').filter({ hasText: label })).toContainText(value)
   }
+})
+
+test('the statistics fit into the narrow column of a small desktop', async () => {
+  const defaultViewport = page.viewportSize()
+  await page.setViewportSize({ width: 1024, height: 768 })
+  const summary = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'Analízis eredmény összefoglaló' }),
+  })
+  const findCutTexts = (): Promise<(string | null)[]> =>
+    summary.locator('article p').evaluateAll((texts) =>
+      texts
+        .filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)
+        .map(({ textContent }) => textContent),
+    )
+  await expect(summary.locator('article')).toHaveCount(6)
+  await expect.poll(findCutTexts).toEqual([])
+  if (defaultViewport !== null) await page.setViewportSize(defaultViewport)
 })
 
 test('the report is downloaded as a complete PDF', async () => {
@@ -182,6 +207,8 @@ test('the report is downloaded as a complete PDF', async () => {
   expect(content.subarray(0, 4).toString()).toBe('%PDF')
   const pdf = await PdfText.open(new Uint8Array(content))
   expect(pdf.pageCount).toBeGreaterThanOrEqual(20)
+  const summaryPage = (await pdf.text(2)).replace(/\s+/g, ' ')
+  expect(summaryPage).toContain(`MAX. NAV KITETTSÉG ${MAX_EXPOSURE}`)
   const lastPage = await pdf.text(pdf.pageCount - 1)
   expect(lastPage).toContain(`${pdf.pageCount}/${pdf.pageCount}`)
 

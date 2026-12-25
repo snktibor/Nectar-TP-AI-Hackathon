@@ -1,5 +1,6 @@
 import { Document, Font, Page, Text, View } from '@react-pdf/renderer'
 import {
+  formatHuf,
   SEVERITIES,
   severityLabel,
   type BackendEnterpriseReportPayload,
@@ -10,15 +11,15 @@ import { documentTypeLabel } from '../../lib/documentDisplay'
 import {
   buildPrintableFindings,
   formatDateHu,
-  formatHuf,
+  isMockAudit,
   type PrintableFinding,
 } from '../../lib/enterpriseReport'
 import type { IngestedDocument } from '../../types/api'
 import { BulletList, KpiGrid, Note, Section, Table, type SectionPages } from './ReportPrimitives'
-import { styles } from './reportStyles'
+import { REPORT_FONT, styles } from './reportStyles'
 
 Font.register({
-  family: 'Roboto',
+  family: REPORT_FONT,
   fonts: [
     { src: '/fonts/Roboto-Regular.ttf', fontWeight: 400 },
     { src: '/fonts/Roboto-Bold.ttf', fontWeight: 700 },
@@ -121,6 +122,7 @@ export default function EnterpriseReportPdfDocument({
     remediation_plan: plan,
   } = payload
   const findings = buildPrintableFindings(payload)
+  const isMock = isMockAudit(report)
   const sectionPages: SectionPages = new Map()
   const contentsRow = (title: string, label = title): [string, () => string] => [
     label,
@@ -156,7 +158,8 @@ export default function EnterpriseReportPdfDocument({
         />
         <Note>
           Session {payload.session_id.slice(0, 8)} · Audit task {payload.audit_task_id.slice(0, 8)}{' '}
-          · Big4-szintű vezetői riport mock/PoC audit adatokból.
+          · Big4-szintű vezetői riport{' '}
+          {isMock ? 'mock/PoC audit adatokból' : 'AI-ügynökök audit adataiból'}.
         </Note>
         <View style={styles.coverFooter}>
           <Text>NECTAR TP v2.0 · Multi-ügynökös TP Auditor</Text>
@@ -174,15 +177,18 @@ export default function EnterpriseReportPdfDocument({
             contentsRow(TITLES.agents),
             contentsRow(TITLES.risks),
             contentsRow(TITLES.exposure),
-            contentsRow(TITLES.findings, `${TITLES.findings} (#1-#${findings.length})`),
+            findings.length > 0
+              ? contentsRow(TITLES.findings, `${TITLES.findings} (#1-#${findings.length})`)
+              : [`${TITLES.findings} (nincs)`, '-'],
             contentsRow(TITLES.remediation),
             contentsRow(TITLES.legal),
             contentsRow(TITLES.disclaimer),
           ]}
         />
         <Text style={styles.paragraph}>
-          A teljes dokumentum dinamikusan épül az audit findingekből. A jelen mock futás{' '}
-          {findings.length} részletes finding-oldalt és teljes remediációs tervet tartalmaz.
+          A teljes dokumentum dinamikusan épül az audit findingekből. A jelen{' '}
+          {isMock && 'mock '}futás {findings.length} részletes finding-oldalt és teljes remediációs
+          tervet tartalmaz.
         </Text>
       </Section>
 
@@ -213,8 +219,8 @@ export default function EnterpriseReportPdfDocument({
 
       <Section title={TITLES.scope} sectionPages={sectionPages}>
         <Text style={styles.paragraph}>
-          A vizsgálat hatóköre a 2024-es transzferár dokumentációs csomag: Master File, Local File,
-          benchmark tanulmány, vállalatközi szerződések és számlák. A rendszer célzottan
+          A vizsgálat hatóköre a feltöltött transzferár dokumentációs csomag: Master File, Local
+          File, benchmark tanulmány, vállalatközi szerződések és számlák. A rendszer célzottan
           kereszt-dokumentumos inkonzisztenciára, dokumentációs hiányosságokra és benchmark
           eltérésre optimalizált.
         </Text>
@@ -232,9 +238,9 @@ export default function EnterpriseReportPdfDocument({
           ])}
         />
         <Note>
-          A módszertan a 32/2017 NGM, Tao. tv. 18. §, Art. 215. § és OECD TPG irányelvek szerinti
-          compliance fókuszt követi. A findingek evidence-hoz kötött, reprodukálható
-          megállapítások.
+          A módszertan a 45/2025 NGM (korábbi adóévekre a 32/2017 NGM), Tao. tv. 18. §, Art. 215. §
+          és OECD TPG irányelvek szerinti compliance fókuszt követi. A findingek evidence-hoz
+          kötött, reprodukálható megállapítások.
         </Note>
       </Section>
 
@@ -330,18 +336,28 @@ export default function EnterpriseReportPdfDocument({
           header={['Jogforrás', 'Tárgy', 'Relevancia']}
           weights={[2.1, 2.2, 2.3]}
           rows={[
-            ['32/2017 (X.18.) NGM rendelet', 'TP nyilvántartási kötelezettség', 'Átfogó'],
-            ['32/2017 NGM 4. § (1) e)', 'FAR elemzés kötelező tartalma', 'Funkcionális ellentmondások'],
-            ['32/2017 NGM 4. § (1) f)', 'Ügyleti tényadatok egyezősége', 'Kereszt-dokumentum konzisztencia'],
-            ['32/2017 NGM 6. §', 'IQR / median igazítás', 'Benchmark tartományellenőrzés'],
-            ['Tao. tv. 18. §', 'Szokásos piaci ár', 'Adóalap-korrekció kockázat'],
+            // The tax years are set by 45/2025 NGM 15. §.
+            [
+              '45/2025. (XII. 23.) NGM rendelet',
+              'TP nyilvántartás és adatszolgáltatás',
+              '2026-tól kezdődő adóévek, választható a 2025-ös helyi dokumentumokra',
+            ],
+            [
+              '32/2017. (X. 18.) NGM rendelet',
+              'TP nyilvántartási kötelezettség',
+              '2026 előtt kezdődött adóévek',
+            ],
+            ['45/2025 NGM 6. § (3) f)', 'FAR elemzés kötelező tartalma', 'Funkcionális ellentmondások'],
+            ['Tao. tv. 18. § (1)', 'Szokásos piaci ár', 'Adóalap-korrekció kockázat'],
+            ['Tao. tv. 18. § (5)', 'Árat alátámasztó tények rögzítése', 'Kereszt-dokumentum konzisztencia'],
+            ['Tao. tv. 18. § (9), (12)', 'IQR / medián igazítás', 'Benchmark tartományellenőrzés'],
             ['Art. 215. §', 'Adóbírság', 'Worst-case NAV forgatókönyv'],
             ['Art. 230. §', 'Mulasztási bírság', 'Dokumentációs hiányok'],
           ]}
         />
         <Text style={styles.paragraph}>
           A jogi megfelelőség validálása során célszerű a pontos hatályos szövegeket visszaellenőrizni,
-          különös tekintettel az évközi módosításokra és a társaság tényállására.
+          különös tekintettel a vizsgált adóévre, az évközi módosításokra és a társaság tényállására.
         </Text>
       </Section>
 

@@ -1,4 +1,5 @@
 import type {
+  BackendAuditReport,
   BackendEnterpriseReportPayload,
   BackendRemediationAction,
   BackendRiskSeverity,
@@ -27,20 +28,23 @@ const TYPE_LABELS: Readonly<Record<AnyFinding['kind'], string>> = {
   missing: 'Teljesség',
 }
 
-/** General legal basis of a finding type, printed when the agent named no reference. */
+/**
+ * General legal basis of a finding type, printed when the agent named no reference. The tax
+ * year decides which decree on the documentation applies: see 45/2025 NGM 15. §.
+ */
 const DEFAULT_LEGAL_BASIS: Readonly<Record<AnyFinding['kind'], readonly string[]>> = {
   consistency: [
-    '32/2017 NGM 4. § (1) f) - tényadat konzisztencia',
+    'Tao. tv. 18. § (5) - az árat alátámasztó tények rögzítése',
     'Tao. tv. 18. § (1) - kapcsolt ügyletek árazása',
     'Art. 215. § - adóhiány és adóbírság',
   ],
   benchmark: [
-    '32/2017 NGM 6. § - IQR / median korrekció',
-    'Tao. tv. 18. § (2) - szokásos piaci tartomány',
+    'Tao. tv. 18. § (9) - interkvartilis tartomány',
+    'Tao. tv. 18. § (12) - korrekció a mediánra',
     'OECD TPG 3.55-3.66 - interkvartilis értelmezés',
   ],
   missing: [
-    '32/2017 NGM 4. § (1) - kötelező dokumentációs elemek',
+    '45/2025 NGM 5-6. §, 2026 előtt kezdődött adóévre 32/2017 NGM - kötelező dokumentációs elemek',
     'Art. 230. § - mulasztási bírság',
     'OECD TPG Ch. VII - intra-group service dokumentáció',
   ],
@@ -114,6 +118,11 @@ export function buildPrintableFindings({
     .sort((a, b) => refNumber(a) - refNumber(b))
 }
 
+/** Whether the audit result is sample data, not the work of a language model. */
+export function isMockAudit({ agent_runs: runs }: BackendAuditReport): boolean {
+  return runs.some(({ model }) => model.includes('mock'))
+}
+
 export function enterpriseReportFilename({
   session_id: sessionId,
   generated_at: generatedAt,
@@ -123,8 +132,4 @@ export function enterpriseReportFilename({
 
 export function formatDateHu(value: string): string {
   return new Date(value).toLocaleDateString('hu-HU')
-}
-
-export function formatHuf(value: number): string {
-  return `${value.toLocaleString('hu-HU')} Ft`
 }

@@ -24,7 +24,6 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn()
   vi.mocked(renderReportPdf).mockReset().mockResolvedValue(new Blob(['%PDF']))
   backend = installFakeBackend()
-  backend.on('GET /reports/enterprise/', () => success(createEnterprisePayload()))
   user = userEvent.setup()
 })
 

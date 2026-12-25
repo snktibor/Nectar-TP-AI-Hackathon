@@ -1,6 +1,11 @@
 import { ApiError, describeErrorCode } from './api'
 import type { BackendAuditReport, BackendAuditStatusResponse } from './backendAudit'
-import { fetchAuditReport, fetchAuditStatus, startAudit } from './backendClient'
+import {
+  fetchAuditReport,
+  fetchAuditStatus,
+  fetchEnterpriseReport,
+  startAudit,
+} from './backendClient'
 
 const POLL_INTERVAL_MS = 1500
 const MAX_ATTEMPTS = 4
@@ -58,5 +63,30 @@ export async function runAudit(
       return retryTransientErrors(() => fetchAuditReport(taskId, signal), signal)
     }
     await delay(POLL_INTERVAL_MS, signal)
+  }
+}
+
+/** What the findings of an audit may cost, as the backend estimates it. */
+export type ExposureEstimate =
+  | { readonly status: 'loading' | 'failed' }
+  | { readonly status: 'ready'; readonly maxTotalHuf: number }
+
+/**
+ * Loads the worst case, which is also the total in the PDF report. It never rejects,
+ * because the results of an audit are complete without it.
+ */
+export async function loadExposureEstimate(
+  taskId: string,
+  signal: AbortSignal,
+): Promise<ExposureEstimate> {
+  try {
+    const { financial_estimate: estimate } = await retryTransientErrors(
+      () => fetchEnterpriseReport(taskId, signal),
+      signal,
+    )
+    return { status: 'ready', maxTotalHuf: estimate.max_total_huf }
+  } catch (error) {
+    if (!signal.aborted) console.warn('A NAV-kitettség becslésének lekérése sikertelen volt.', error)
+    return { status: 'failed' }
   }
 }

@@ -70,20 +70,27 @@ function findFileIssue(document: IngestedDocument, slot: number): FileIssue | nu
 export function findClassificationIssues(
   documents: readonly IngestedDocument[],
 ): ClassificationIssue[] {
-  const fileIssues = documents.flatMap((document, slot) => findFileIssue(document, slot) ?? [])
+  const issuesBySlot = documents.map(findFileIssue)
+  const fileIssues = issuesBySlot.filter((issue) => issue !== null)
 
-  const slotsByType = (type: RequiredDocumentType): number[] =>
+  // A file with an issue of its own is replaced anyway, so it makes no good file a duplicate.
+  const goodSlots = (type: RequiredDocumentType): number[] =>
     documents.flatMap((document, slot) =>
-      document.status === 'success' && document.detected_type === type ? [slot] : [],
+      issuesBySlot[slot] === null && document.detected_type === type ? [slot] : [],
     )
-  const missingTypes = REQUIRED_DOCUMENT_TYPES.filter((type) => slotsByType(type).length === 0)
+  // A doubtful file already asks for a better one of its type.
+  const hasDoubtfulFile = (type: RequiredDocumentType): boolean =>
+    fileIssues.some((issue) => issue.kind === 'file_low_confidence' && issue.detectedType === type)
+  const missingTypes = REQUIRED_DOCUMENT_TYPES.filter(
+    (type) => goodSlots(type).length === 0 && !hasDoubtfulFile(type),
+  )
   if (missingTypes.length === 0) return fileIssues
 
   const missingIssues = missingTypes.map(
     (requiredType): ClassificationIssue => ({ kind: 'missing_required', requiredType }),
   )
   const duplicateIssues = REQUIRED_DOCUMENT_TYPES.flatMap((detectedType) =>
-    slotsByType(detectedType)
+    goodSlots(detectedType)
       .slice(1)
       .map(
         (slot): ClassificationIssue => ({

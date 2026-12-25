@@ -298,3 +298,7 @@ export function formatDurationMs(startedAt: string, finishedAt: string): string 
 export function formatTokenCount(n: number): string {
   return n.toLocaleString('hu-HU')
 }
+
+export function formatHuf(amount: number): string {
+  return `${amount.toLocaleString('hu-HU')} Ft`
+}

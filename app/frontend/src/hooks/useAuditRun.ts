@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toUserFacingApiError } from '../lib/api'
-import { runAudit } from '../lib/auditRun'
+import { loadExposureEstimate, runAudit, type ExposureEstimate } from '../lib/auditRun'
 import type { BackendAuditReport, BackendAuditStatusResponse } from '../lib/backendAudit'
 
 interface AuditRunState {
   readonly phase: 'idle' | 'starting' | 'polling' | 'completed' | 'failed'
   readonly status: BackendAuditStatusResponse | null
   readonly report: BackendAuditReport | null
+  /** Loaded after the report. */
+  readonly exposure: ExposureEstimate
   readonly errorMessage: string | null
 }
 
@@ -21,6 +23,7 @@ const IDLE_STATE: AuditRunState = {
   phase: 'idle',
   status: null,
   report: null,
+  exposure: { status: 'loading' },
   errorMessage: null,
 }
 
@@ -50,7 +53,10 @@ export function useAuditRun(): AuditRun {
       signal,
       onStatus: (status) => update({ phase: 'polling', status }),
     })
-      .then((report) => update({ phase: 'completed', report }))
+      .then(async (report) => {
+        update({ phase: 'completed', report })
+        update({ exposure: await loadExposureEstimate(report.audit_task_id, signal) })
+      })
       .catch((error: unknown) =>
         update({
           phase: 'failed',

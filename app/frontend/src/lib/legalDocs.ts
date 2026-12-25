@@ -25,7 +25,7 @@ interface LegalSource {
   readonly filename: string
   /** Leading codes of the references written by the agents, e.g. "OECD_TPG_2022.Ch_I.D". */
   readonly codes: readonly string[]
-  /** The same source named in prose, e.g. "45/2025. (XII. 23.) NGM rendelet 6. §". */
+  /** The same source named in prose without accents, e.g. "45/2025. (XII. 23.) NGM rendelet 6. §". */
   readonly names: readonly RegExp[]
   /** Finds the page of the part that follows the code or the name. */
   readonly locate: (place: string) => LegalLocation
@@ -108,10 +108,23 @@ function locateInLaw(sections: LawSectionPages, place: string): LegalLocation {
   }
 }
 
-/** For sources whose references use fixed ids after the code, e.g. ".tax_rate". */
-function locateById(pages: Readonly<Record<string, number>>): LegalSource['locate'] {
+/** Start pages of the chapters in the Hungarian edition of 2010. */
+const OECD_2010_HU_CHAPTERS: Readonly<Record<string, number>> = {
+  I: 32, II: 62, III: 116, IV: 144, V: 200, VI: 210, VII: 226, VIII: 242, IX: 258,
+}
+
+/** Handles ".CH_II" and "II. fejezet". */
+function locateInOecd2010Hu(place: string): LegalLocation {
+  const chapter = /^\W*(?:CH_)?([IVX]+)\b/.exec(place)
+  const page: number | undefined = chapter ? OECD_2010_HU_CHAPTERS[chapter[1]] : undefined
+  return page === undefined ? DOCUMENT_START : { page, isExactPage: true, highlightHint: null }
+}
+
+/** For sources whose references use fixed ids or labels, e.g. ".tax_rate" or "10.". */
+function locateByLabel(...pages: readonly (readonly [string, number])[]): LegalSource['locate'] {
+  const pageByLabel = new Map(pages)
   return (place) => {
-    const page: number | undefined = pages[place.replace(/^\W+/, '')]
+    const page = pageByLabel.get(place.replace(/^\W+|\W+$/g, ''))
     return page === undefined ? DOCUMENT_START : { page, isExactPage: true, highlightHint: null }
   }
 }
@@ -121,7 +134,30 @@ const OECD_2022 = {
   filename: 'oecd_tpg_2022_en.pdf',
 }
 
+/**
+ * The names are tried in this order: the Hungarian OECD edition and the gazette come first,
+ * because their labels contain the names of the OECD guidelines and of the 45/2025 decree.
+ */
 const LEGAL_SOURCES: readonly LegalSource[] = [
+  {
+    sourceId: 'OECD_TPG_2010_HU',
+    filename: 'oecd_transfer_pricing_guidelines_2010_hu.pdf',
+    codes: ['OECD_TPG_2010_HU', 'OECD_TP_GUIDELINES_HU', '9789264216631-hu'],
+    names: [/\bOECD\s+(?:TPG|Transzferar\s+Iranyelvek)\s+\(?(?:HU|magyar valtozat)\b\)?/i],
+    locate: locateInOecd2010Hu,
+  },
+  {
+    sourceId: 'HU_MAGYAR_KOZLONY_2025_157',
+    filename: 'hu_magyar_kozlony_2025_157.pdf',
+    codes: ['HU_MAGYAR_KOZLONY_2025_157', 'HU_GAZETTE_2025_157', 'MK_25_157'],
+    names: [/^(?:MK|Magyar\s+Kozlony)\s+2025\/157\b/i],
+    locate: locateByLabel(
+      ['ngm_45_header', 131],
+      ['45/2025. NGM', 131],
+      ['tp_scope', 132],
+      ['TP rendelet', 132],
+    ),
+  },
   {
     ...OECD_2022,
     codes: ['OECD_TPG_2022'],
@@ -155,18 +191,11 @@ const LEGAL_SOURCES: readonly LegalSource[] = [
     filename: 'hu_act_lxxxi_1996_tao.pdf',
     codes: ['HU_TAO_ACT_1996_LXXXI', 'HU_Act_LXXXI_1996', 'HU_Act_LXXXI', 'Tao_tv'],
     names: [
-      /\b1996\.?\s*évi\s*LXXXI\.?(?:\s*t(?:örvény|v))?/i,
-      /\bLXXXI\b.*?\btörvény/i,
-      /\bTao\.?\s*(?:tv|törvény)/i,
+      /\b1996\.?\s*evi\s*LXXXI\.?(?:\s*t(?:orveny|v))?/i,
+      /\bLXXXI\b.*?\btorveny/i,
+      /\bTao\.?\s*(?:tv|torveny)/i,
     ],
     locate: (place) => locateInLaw(TAO_ACT_SECTIONS, place),
-  },
-  {
-    sourceId: 'HU_MAGYAR_KOZLONY_2025_157',
-    filename: 'hu_magyar_kozlony_2025_157.pdf',
-    codes: ['HU_MAGYAR_KOZLONY_2025_157', 'HU_GAZETTE_2025_157', 'MK_25_157'],
-    names: [],
-    locate: locateById({ ngm_45_header: 131, tp_scope: 132 }),
   },
   {
     // The pinned file is a one-page print of the web page that links to the guide.
@@ -177,37 +206,33 @@ const LEGAL_SOURCES: readonly LegalSource[] = [
       'NAV_TP_DATA_SERVICE_GUIDE_2024',
       'PM_tajekoztato_TPadatszolg',
     ],
-    names: [],
+    names: [/^NAV\/PM\b/i, /\bTajekoztato a transzferar-adatszolgaltatashoz\b/i],
     locate: () => DOCUMENT_START,
   },
   {
     sourceId: 'HU_NAV_INFO_BOOKLET_41_TAO_2026',
     filename: 'hu_nav_corporate_tax_info_booklet_41_2026.pdf',
     codes: ['HU_NAV_INFO_BOOKLET_41_TAO_2026', 'NAV_INFO_BOOKLET_41_TAO_2026'],
-    names: [],
-    locate: locateById({ arm_length: 14, adjustment: 14, tax_rate: 25 }),
-  },
-  {
-    sourceId: 'OECD_TPG_2010_HU',
-    filename: 'oecd_transfer_pricing_guidelines_2010_hu.pdf',
-    codes: ['OECD_TPG_2010_HU', 'OECD_TP_GUIDELINES_HU'],
-    names: [],
-    locate: locateById({
-      CH_I: 32,
-      CH_II: 62,
-      CH_III: 116,
-      CH_IV: 144,
-      CH_V: 200,
-      CH_VI: 210,
-      CH_VII: 226,
-      CH_VIII: 242,
-      CH_IX: 258,
-    }),
+    names: [
+      /\b(?:NAV\s+)?41\.\s*(?:informacios\s+)?fuzet\b/i,
+      /\bA tarsasagi ado legfontosabb szabalyai\b/i,
+    ],
+    locate: locateByLabel(
+      ['arm_length', 14],
+      ['5.13', 14],
+      ['adjustment', 15],
+      ['tax_rate', 25],
+      ['10', 25],
+    ),
   },
 ]
 
 /** Longer texts are no references, and an agent could be misled into writing one that is slow to match. */
 const MAX_REFERENCE_LENGTH = 300
+
+function withoutAccents(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '')
+}
 
 function toTarget(source: LegalSource, place: string): LegalReferenceTarget {
   return { sourceId: source.sourceId, filename: source.filename, ...source.locate(place) }
@@ -215,8 +240,8 @@ function toTarget(source: LegalSource, place: string): LegalReferenceTarget {
 
 /** Finds the document and page of a legal reference, or null when its source is unknown. */
 export function resolveLegalReference(reference: string): LegalReferenceTarget | null {
-  const text = reference.trim()
-  if (text.length > MAX_REFERENCE_LENGTH) return null
+  if (reference.length > MAX_REFERENCE_LENGTH) return null
+  const text = withoutAccents(reference.trim())
 
   for (const source of LEGAL_SOURCES) {
     const code = source.codes.find((candidate) => text.startsWith(candidate))

@@ -1,5 +1,27 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { legalSourceIdForFilename, resolveLegalReference } from './legalDocs'
+
+interface CatalogSource {
+  readonly source_id: string
+  readonly title: string
+  readonly citation_label: string
+  readonly aliases: readonly { readonly value: string; readonly kind: string }[]
+  readonly sections: readonly {
+    readonly section_id: string
+    readonly citation_label: string
+    /** 0-based, null when the PDF does not contain the section. */
+    readonly page_hint: number | null
+  }[]
+}
+
+/** The backend's catalog. The real agents copy their references from it. */
+const { sources: CATALOG } = JSON.parse(
+  readFileSync(
+    new URL('../../../backend/rulesets/official_sources.json', import.meta.url),
+    'utf-8',
+  ),
+) as { readonly sources: readonly CatalogSource[] }
 
 const DECREE = 'HU_NGM_DECREE_45_2025'
 const OECD = 'OECD_TPG_2022'
@@ -39,6 +61,10 @@ describe('resolveLegalReference', () => {
     ['NAV_INFO_BOOKLET_41_TAO_2026.tax_rate', 'HU_NAV_INFO_BOOKLET_41_TAO_2026', 25],
     ['OECD_TPG_2010_HU.CH_V', 'OECD_TPG_2010_HU', 200],
     ['HU_GAZETTE_2025_157.tp_scope', 'HU_MAGYAR_KOZLONY_2025_157', 132],
+    ['Magyar Közlöny 2025/157. TP rendelet', 'HU_MAGYAR_KOZLONY_2025_157', 132],
+    ['45/2025. NGM 6. § (Magyar Közlöny 2025/157.)', DECREE, 4],
+    ['OECD Transzferár irányelvek (HU) III. fejezet', 'OECD_TPG_2010_HU', 116],
+    ['NAV 41. információs füzet 10.', 'HU_NAV_INFO_BOOKLET_41_TAO_2026', 25],
   ])('opens %s in %s at page index %i', (reference, sourceId, page) => {
     expect(resolveLegalReference(reference)).toMatchObject({ sourceId, page, isExactPage: true })
   })
@@ -52,6 +78,7 @@ describe('resolveLegalReference', () => {
     ['HU_TAO_ACT_1996_LXXXI.31_B', TAO, 162],
     ['45_2025_NGM.section_99', DECREE, 0],
     ['HU_NAV_TP_DATA_SERVICE_GUIDE_2024.anything', 'HU_NAV_TP_DATA_SERVICE_GUIDE_2024', 0],
+    ['HU_GAZETTE_2025_157.constructor', 'HU_MAGYAR_KOZLONY_2025_157', 0],
   ])('marks the page of %s as estimated', (reference, sourceId, page) => {
     expect(resolveLegalReference(reference)).toMatchObject({ sourceId, page, isExactPage: false })
   })
@@ -76,6 +103,34 @@ describe('resolveLegalReference', () => {
     const startedAt = performance.now()
     expect(resolveLegalReference('BEPS Action 8 '.repeat(600))).toBeNull()
     expect(performance.now() - startedAt).toBeLessThan(100)
+  })
+})
+
+describe('references of the legal-source catalog', () => {
+  const sources = CATALOG.flatMap(({ source_id: sourceId, title, citation_label: label, aliases }) => [
+    [sourceId, sourceId],
+    [title, sourceId],
+    [label, sourceId],
+    ...aliases.filter(({ kind }) => kind !== 'filename').map(({ value }) => [value, sourceId]),
+  ])
+  it.each(sources)('finds the source of "%s"', (reference, sourceId) => {
+    expect(resolveLegalReference(reference)).toMatchObject({ sourceId, page: 0, isExactPage: false })
+  })
+
+  const sections = CATALOG.flatMap(({ source_id: sourceId, sections }) =>
+    sections.flatMap(({ section_id: id, citation_label: label, page_hint: page }) => {
+      // Two parts of one chapter have the label of the chapter, which starts with the first part.
+      const chapter = sections.find((section) => section.citation_label === label)
+      return [
+        { reference: id, sourceId, page },
+        { reference: label, sourceId, page: chapter?.page_hint ?? null },
+      ]
+    }),
+  )
+  it.each(sections)('opens "$reference" at page index $page', ({ reference, sourceId, page }) => {
+    expect(resolveLegalReference(reference)).toMatchObject(
+      page === null ? { sourceId, isExactPage: false } : { sourceId, page, isExactPage: true },
+    )
   })
 })
 

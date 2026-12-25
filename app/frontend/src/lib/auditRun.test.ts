@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { failure, installFakeBackend, success, type FakeBackend } from '../test/fakeBackend'
-import { createAuditStatus, createReport, SESSION_ID } from '../test/fixtures'
-import { runAudit } from './auditRun'
+import {
+  AUDIT_TASK_ID,
+  createAuditStatus,
+  createEnterprisePayload,
+  createReport,
+  SESSION_ID,
+} from '../test/fixtures'
+import { loadExposureEstimate, runAudit } from './auditRun'
 
 const RUNNING = createAuditStatus({ status: 'in_progress', progress: 40 })
 
@@ -114,5 +120,40 @@ describe('runAudit', () => {
     const requestCount = backend.requests.length
     await vi.advanceTimersByTimeAsync(10_000)
     expect(backend.requests).toHaveLength(requestCount)
+  })
+})
+
+describe('loadExposureEstimate', () => {
+  it('reads the worst case that the backend calculated', async () => {
+    const { signal } = new AbortController()
+    await expect(loadExposureEstimate(AUDIT_TASK_ID, signal)).resolves.toEqual({
+      status: 'ready',
+      maxTotalHuf: 131_718_100,
+    })
+    expect(backend.calls()).toEqual([`GET /reports/enterprise/${AUDIT_TASK_ID}`])
+  })
+
+  it('asks again after a short outage', async () => {
+    const { signal } = new AbortController()
+    backend.on('GET /reports/enterprise/', () => {
+      backend.on('GET /reports/enterprise/', () => success(createEnterprisePayload()))
+      return failure(503, null)
+    })
+    const estimate = loadExposureEstimate(AUDIT_TASK_ID, signal)
+    await vi.runAllTimersAsync()
+    await expect(estimate).resolves.toMatchObject({ status: 'ready' })
+  })
+
+  it.each([
+    ['the audit is unknown', () => failure(404, { code: 'AUDIT_TASK_NOT_FOUND', message: 'x' })],
+    ['the backend stays away', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['the answer has no estimate', () => success({})],
+  ])('reports a failure without throwing when %s', async (_, answer) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    backend.on('GET /reports/enterprise/', answer)
+    const estimate = loadExposureEstimate(AUDIT_TASK_ID, new AbortController().signal)
+    await vi.runAllTimersAsync()
+    await expect(estimate).resolves.toEqual({ status: 'failed' })
+    expect(warn).toHaveBeenCalledOnce()
   })
 })

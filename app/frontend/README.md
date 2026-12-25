@@ -70,11 +70,13 @@ backend.
 - Serve `dist/` over HTTPS. The app needs `crypto.randomUUID`, which browsers offer only on HTTPS
   pages and on localhost.
 - Set `VITE_API_BASE_URL` before the build. The build also writes the address of the API into the
-  Content Security Policy of the page (`csp.ts`), so a new address needs a new build.
+  Content Security Policy of the page (`csp.ts`), so a new address needs a new build. Without the
+  address the build prints a warning, because the page may then call port 8000 of every host.
 - Add the address of the app to the CORS list of the backend:
   `NECTAR_CORS_ALLOWED_ORIGINS=["https://app.example.com"]`
 - The names of the files in `dist/assets/` change with their content, so they can be served with
-  `Cache-Control: public, max-age=31536000, immutable`.
+  `Cache-Control: public, max-age=31536000, immutable`. This is also true for the folder
+  `pdfjs-<version>`, whose files the browser loads only for PDFs that need them.
 - Send these headers from the web server, because a page cannot set them itself:
 
 ```text

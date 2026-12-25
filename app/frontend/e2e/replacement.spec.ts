@@ -5,12 +5,7 @@ import {
   selectFiles,
   submitFiles,
 } from './support/app'
-import {
-  ALL_SAMPLE_DOCUMENTS,
-  filenamesOf,
-  renamedDocument,
-  SAMPLE_DOCUMENTS,
-} from './support/documents'
+import { filenamesOf, renamedDocument, SAMPLE_DOCUMENTS } from './support/documents'
 import { expect, test } from './support/test'
 
 test('a duplicate and a wrong file are replaced and leave nothing behind', async ({ page }) => {
@@ -20,11 +15,9 @@ test('a duplicate and a wrong file are replaced and leave nothing behind', async
   const sessions = recordIngestSessions(page)
 
   await page.goto('/')
+  await selectFiles(page, [renamedDocument(localFile, 'NectarTP_Report_2024.pdf')])
   await selectFiles(page, acceptedDocuments)
-  await selectFiles(page, [
-    renamedDocument(localFile, 'local_file_masolat.pdf'),
-    renamedDocument(localFile, 'NectarTP_Report_2024.pdf'),
-  ])
+  await selectFiles(page, [renamedDocument(localFile, 'local_file_masolat.pdf')])
   await submitFiles(page)
 
   await expect(page.getByText('Kategória hiba')).toBeVisible({ timeout: INGEST_TIMEOUT_MS })
@@ -37,9 +30,9 @@ test('a duplicate and a wrong file are replaced and leave nothing behind', async
   ])
   await expect(page.getByText('Nem indítható az analízis')).toBeVisible()
   expect(await fetchSessionFilenames(page, sessions[0])).toEqual([
+    'NectarTP_Report_2024.pdf',
     ...filenamesOf(acceptedDocuments),
     'local_file_masolat.pdf',
-    'NectarTP_Report_2024.pdf',
   ])
 
   // One file is replaced with its own button, the other one through the drop zone.
@@ -54,6 +47,8 @@ test('a duplicate and a wrong file are replaced and leave nothing behind', async
 
   const [oldSession, newSession] = sessions
   expect(newSession).not.toBe(oldSession)
-  expect(await fetchSessionFilenames(page, newSession)).toEqual(filenamesOf(ALL_SAMPLE_DOCUMENTS))
+  expect(await fetchSessionFilenames(page, newSession)).toEqual(
+    filenamesOf([invoices, ...acceptedDocuments, benchmarkStudy]),
+  )
   await expect.poll(() => fetchSessionFilenames(page, oldSession)).toEqual([])
 })
