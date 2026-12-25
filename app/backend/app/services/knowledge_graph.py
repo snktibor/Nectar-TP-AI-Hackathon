@@ -17,10 +17,10 @@ import networkx as nx
 
 from app.services.text_utils import normalize_text
 
-# Starts at a word and limits its length. Otherwise a long run of letters without
-# spaces takes minutes, because the search starts again at every letter.
+# Starts at a word and limits its length. Otherwise long text without spaces takes
+# minutes, because the search starts again at every letter or hyphen.
 _NAME_WORD = r"[A-Z][A-Za-z0-9&,'()/-]{0,60}"
-_ENTITY_PATTERN = rf"(?-i:(?<![A-Za-z0-9]){_NAME_WORD}(?:\s+{_NAME_WORD}){{0,7}})"
+_ENTITY_PATTERN = rf"(?-i:(?<![A-Za-z0-9&,'/-]){_NAME_WORD}(?:\s+{_NAME_WORD}){{0,7}})"
 _MAX_TRIPLES_PER_CHUNK = 8
 _MAX_ENTITY_LENGTH = 96
 _TOKEN_PATTERN = re.compile(r"\d+/\d+|[\w/-]{3,}", re.UNICODE)

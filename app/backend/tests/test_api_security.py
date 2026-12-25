@@ -263,18 +263,40 @@ def test_deleting_a_session_drops_its_audit(client) -> None:
     assert service.tasks.get(task_id) is None
 
 
+def test_an_audit_started_during_the_deletion_is_dropped(client, monkeypatch) -> None:
+    session_id = uuid4()
+    service = MockAgentService(total_seconds=0)
+    started = []
+
+    def delete_while_an_audit_starts(_session_id) -> int:
+        started.append(asyncio.run(service.register_task(session_id)))
+        return 0
+
+    monkeypatch.setattr(agent_orchestrator, "get_audit_service", lambda: service)
+    monkeypatch.setattr(documents, "delete_session_documents", delete_while_an_audit_starts)
+    client.delete(f"/api/v1/documents/{session_id}")
+
+    assert service.tasks.get(started[0]) is None
+
+
+def test_deletions_of_different_sessions_share_one_limit(client) -> None:
+    codes = [client.delete(f"/api/v1/documents/{uuid4()}").status_code for _ in range(31)]
+
+    assert codes == [200] * 30 + [429]
+
+
 def test_a_failed_deletion_still_drops_the_audit(client, monkeypatch) -> None:
-    forgotten = []
+    forgotten = set()
 
     def fail(_session_id) -> int:
         raise OSError
 
-    monkeypatch.setattr(documents, "forget_session_audits", forgotten.append)
+    monkeypatch.setattr(documents, "forget_session_audits", forgotten.add)
     monkeypatch.setattr(documents, "delete_session_documents", fail)
     session_id = uuid4()
 
     assert client.delete(f"/api/v1/documents/{session_id}").status_code == 500
-    assert forgotten == [session_id]
+    assert forgotten == {session_id}
 
 
 def test_unsatisfiable_range_reports_the_file_size(client) -> None:

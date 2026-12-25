@@ -158,8 +158,12 @@ async def delete_session(request: Request, session_id: UUID) -> ApiResponse[Sess
     """
     async with session_store.session_lock(session_id):
         stored = session_store.delete(session_id)
-        forget_session_audits(session_id)
-        indexed = await asyncio.to_thread(delete_session_documents, session_id)
+        try:
+            forget_session_audits(session_id)
+            indexed = await asyncio.to_thread(delete_session_documents, session_id)
+        finally:
+            # Again, because an audit can be started while the vectors are deleted.
+            forget_session_audits(session_id)
     logger.info(
         "session deleted session_id=%s records=%d collections=%d", session_id, stored, indexed
     )

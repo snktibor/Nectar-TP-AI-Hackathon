@@ -145,8 +145,11 @@ def test_cors_wildcard_is_refused(monkeypatch, value: str) -> None:
         Settings()
 
 
-@pytest.mark.parametrize("value", [".*", "^https?://.+$"])
-def test_cors_pattern_for_every_origin_is_refused(monkeypatch, value: str) -> None:
+@pytest.mark.parametrize(
+    "value",
+    [".*", "^https?://.+$", "http://.*", r"https?://.*:\d+", r"https?://.*\.com", "["],
+)
+def test_too_wide_or_invalid_cors_pattern_is_refused(monkeypatch, value: str) -> None:
     monkeypatch.setenv("NECTAR_CORS_ALLOW_ORIGIN_REGEX", value)
 
     with pytest.raises(ValidationError):

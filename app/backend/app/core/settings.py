@@ -19,6 +19,17 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _OUTPUT_ROOT = BACKEND_ROOT.parent.parent / "logs"
+# A CORS pattern that accepts one of these is too wide.
+_FOREIGN_ORIGINS = (
+    "https://any-other-site.example",
+    "http://any-other-site.example",
+    "https://any-other-site.example:8443",
+    "http://any-other-site.example:8080",
+    "https://any-other-site.com",
+    "http://any-other-site.com",
+    "https://any-other-site.hu",
+    "http://any-other-site.hu",
+)
 
 
 class Settings(BaseSettings):
@@ -214,8 +225,12 @@ class Settings(BaseSettings):
             return None
         if isinstance(value, str):
             normalized = value.strip()
-            if re.fullmatch(normalized, "https://any-other-site.example"):
-                raise ValueError("the pattern accepts every origin")
+            try:
+                accepted = [site for site in _FOREIGN_ORIGINS if re.fullmatch(normalized, site)]
+            except re.error as exc:
+                raise ValueError("not a valid regular expression") from exc
+            if accepted:
+                raise ValueError("the pattern accepts origins of other sites")
             return normalized or None
         raise TypeError("cors_allow_origin_regex must be a string or None")
 

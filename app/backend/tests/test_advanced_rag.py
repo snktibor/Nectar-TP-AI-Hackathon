@@ -24,6 +24,8 @@ def test_long_runs_of_letters_do_not_block_the_extraction() -> None:
 
     for text in ("A" * 100_000, "Aa" * 50_000, "A-" * 50_000, "A " * 50_000):
         extractor.extract(text, "contract")
+    for _ in range(2_000):  # The size of a chunk, with a hyphen after every letter.
+        extractor.extract("A-" * 499 + " ", "contract")
     assert time.monotonic() - started < 5
 
     [triple] = extractor.extract("HIG Services is owned by HIG Group.", "contract")
