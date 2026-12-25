@@ -9,19 +9,19 @@ export default {
       colors: {
         phantom: {
           canvas: 'var(--phantom-color-canvas)',
-          surface: 'var(--phantom-color-surface)',
+          surface: 'rgb(var(--phantom-color-surface-ch) / <alpha-value>)',
           'surface-muted': 'var(--phantom-color-surface-muted)',
-          'surface-raised': 'var(--phantom-color-surface-raised)',
-          ink: 'var(--phantom-color-ink)',
+          ink: 'rgb(var(--phantom-color-ink-ch) / <alpha-value>)',
           muted: 'var(--phantom-color-muted)',
           subtle: 'var(--phantom-color-subtle)',
           line: 'var(--phantom-color-line)',
           'line-strong': 'var(--phantom-color-line-strong)',
           accent: {
-            DEFAULT: 'var(--phantom-color-accent)',
+            DEFAULT: 'rgb(var(--phantom-color-accent-ch) / <alpha-value>)',
             hover: 'var(--phantom-color-accent-hover)',
             pressed: 'var(--phantom-color-accent-pressed)',
-            soft: 'var(--phantom-color-accent-soft)',
+            soft: 'rgb(var(--phantom-color-accent-soft-ch) / <alpha-value>)',
+            text: 'var(--phantom-color-accent-text)',
           },
           focus: 'var(--phantom-color-focus)',
           disabled: 'var(--phantom-color-disabled)',
@@ -71,12 +71,7 @@ export default {
         sans: ['Inter', 'Segoe UI', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       transitionDuration: {
-        'phantom-fast': '120ms',
         'phantom-base': '180ms',
-        'phantom-slow': '260ms',
-      },
-      transitionTimingFunction: {
-        'phantom-standard': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       transitionProperty: {
         phantom: 'color, background-color, border-color, transform, opacity',

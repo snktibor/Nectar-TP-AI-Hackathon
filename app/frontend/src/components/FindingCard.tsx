@@ -1,303 +1,247 @@
 import { ChevronDown, MapPin } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { phantomDesign } from '../design-system/phantomDesign'
 import {
   AGENT_LABELS,
-  getSeverityBorderClass,
-  getSeverityTone,
   severityLabel,
-  type BackendBenchmarkRisk,
-  type BackendConsistencyError,
-  type BackendEvidenceChunk,
+  type BackendErrorLocation,
   type BackendFindingAttribution,
-  type BackendMissingElement,
 } from '../lib/backendAudit'
+import {
+  evidenceChunkToCitationTarget,
+  formatEvidencePage,
+  isDocumentEvidence,
+  legalReferenceToCitationTarget,
+} from '../lib/citations'
+import { findingAgentId, findingFallbackQuote } from '../lib/findings'
+import type { AnyFinding } from '../types/findings'
 import type { CitationTarget } from '../types/viewer'
-import { evidenceChunkToCitationTarget, formatEvidencePage } from '../lib/citations'
-import { resolveLegalReference } from '../lib/legalDocs'
-import { phantomDesign } from '../design-system/phantomDesign'
 import EvidenceChip from './EvidenceChip'
-import { StatusPill } from './ui/DashboardPrimitives'
+import { ProgressBar, StatusPill } from './ui/DashboardPrimitives'
+
+type CitationHandler = (target: CitationTarget) => void
+
+const FINDING_GROUP_LABELS: Readonly<Record<AnyFinding['kind'], string>> = {
+  consistency: 'Konzisztencia hibák',
+  benchmark: 'Benchmark kockázatok',
+  missing: 'Hiányzó elemek',
+}
 
 function collectLegalReferences(attribution: BackendFindingAttribution): string[] {
-  const raw = [attribution.rule_id, ...(attribution.legal_references ?? [])]
-  const filtered = raw.filter((item): item is string => Boolean(item?.trim()))
-  return [...new Set(filtered)]
+  const references = [attribution.rule_id, ...(attribution.legal_references ?? [])]
+  return [...new Set(references.flatMap((reference) => reference?.trim() || []))]
 }
 
 function LegalReferenceBadge({
   reference,
-  sessionId,
   onCitationClick,
-}: Readonly<{
-  reference: string
-  sessionId: string
-  onCitationClick?: (target: CitationTarget) => void
-}>): JSX.Element {
-  const target = resolveLegalReference(reference)
-  const baseClass = phantomDesign.components.tag
-  if (!target || !onCitationClick) {
-    return <code className={baseClass}>{reference}</code>
-  }
-
-  const citation: CitationTarget = {
-    sessionId,
-    filename: target.filename,
-    page: target.page,
-    charStart: null,
-    charEnd: null,
-    sourceKind: 'legal',
-    quote: target.highlightHint,
-    label: reference,
+}: Readonly<{ reference: string; onCitationClick: CitationHandler }>): JSX.Element {
+  const target = legalReferenceToCitationTarget(reference)
+  if (target === null) {
+    return <code className={phantomDesign.components.tag}>{reference}</code>
   }
 
   return (
     <button
       type="button"
-      onClick={() => onCitationClick(citation)}
-      className={[
-        baseClass,
-        'cursor-pointer text-phantom-accent hover:bg-phantom-accent-soft hover:text-phantom-accent hover:ring-phantom-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus',
-      ].join(' ')}
+      onClick={() => onCitationClick(target)}
       title={`Megnyitás: ${reference}`}
+      className={[
+        phantomDesign.components.tag,
+        'text-left text-phantom-accent-text hover:bg-phantom-accent-soft hover:ring-phantom-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus',
+      ].join(' ')}
     >
       {reference}
     </button>
   )
 }
 
-// Pick the most useful chunk for the "Show me where" CTA: prefer an uploaded
-// document chunk over a legal one, since the user wants to see THEIR file.
-function pickPrimaryChunk(
-  chunks: readonly BackendEvidenceChunk[],
-): BackendEvidenceChunk | null {
-  if (chunks.length === 0) return null
+function FoldedDetails({
+  title,
+  children,
+}: Readonly<{ title: string; children: ReactNode }>): JSX.Element {
   return (
-    chunks.find((c) => (c.source_kind ?? 'document') === 'document') ?? chunks[0]
+    <details className="phantom-accordion text-xs">
+      <summary className="inline-flex cursor-pointer select-none items-center gap-1 rounded-sm pr-1 text-phantom-subtle transition-colors duration-phantom-base hover:text-phantom-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-phantom-focus">
+        <ChevronDown className="phantom-accordion-chevron h-3 w-3" />
+        <span>{title}</span>
+      </summary>
+      {children}
+    </details>
   )
 }
 
-type FindingVariant =
-  | { kind: 'consistency'; finding: BackendConsistencyError }
-  | { kind: 'benchmark'; finding: BackendBenchmarkRisk }
-  | { kind: 'missing'; finding: BackendMissingElement }
-
-interface FindingCardProps {
-  readonly variant: FindingVariant
-  readonly showAgentBadge?: boolean
-  readonly sessionId?: string
-  readonly onCitationClick?: (target: CitationTarget) => void
-}
-
-function AttributionRow({
+function Attribution({
   attribution,
   isCrossDoc,
-  sessionId,
   onCitationClick,
 }: Readonly<{
   attribution: BackendFindingAttribution
   isCrossDoc: boolean
-  sessionId: string
-  onCitationClick?: (target: CitationTarget) => void
+  onCitationClick: CitationHandler
 }>): JSX.Element {
-  const hasChunks = attribution.evidence_chunks.length > 0
-  const confidencePct = Math.round(attribution.confidence * 100)
+  const confidencePercent = Math.round(attribution.confidence * 100)
   const legalReferences = collectLegalReferences(attribution)
-  const hasLegalRefs = legalReferences.length > 0
 
   return (
     <div className="mt-2 space-y-2 border-t border-phantom-line pt-2 animate-phantom-fade-in-up">
-      {/* Evidence chips */}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] text-phantom-subtle">Hivatkozások:</span>
-        {hasChunks ? (
-          attribution.evidence_chunks.map((chunk, i) => {
-            const target = evidenceChunkToCitationTarget(chunk, sessionId)
-            return (
-              <span
-                key={`${chunk.filename}-${chunk.page}-${chunk.chunk_index}-${i}`}
-                style={{ animationDelay: `${i * 40}ms` }}
-                className="inline-flex animate-phantom-scale-in"
-              >
-                <EvidenceChip
-                  chunk={chunk}
-                  isCrossDoc={isCrossDoc}
-                  onClick={onCitationClick ? () => onCitationClick(target) : undefined}
-                />
-              </span>
-            )
-          })
-        ) : (
+        {attribution.evidence_chunks.length === 0 && (
           <StatusPill tone="danger">⚠ Hiányzó bizonyíték (BE hiba)</StatusPill>
         )}
+        {attribution.evidence_chunks.map((chunk, index) => (
+          <span
+            key={`${chunk.filename}-${chunk.page}-${chunk.chunk_index}-${index}`}
+            style={{ animationDelay: `${index * 40}ms` }}
+            className="inline-flex animate-phantom-scale-in"
+          >
+            <EvidenceChip
+              chunk={chunk}
+              isCrossDoc={isCrossDoc}
+              onClick={() => onCitationClick(evidenceChunkToCitationTarget(chunk))}
+            />
+          </span>
+        ))}
       </div>
 
-      {/* Confidence bar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="h-1 w-full overflow-hidden rounded-full bg-phantom-surface ring-1 ring-phantom-line sm:flex-1 sm:w-auto">
-          <div
-            className="h-full rounded-full bg-phantom-accent transition-[width] duration-700 ease-out"
-            style={{ width: `${confidencePct}%` }}
-          />
-        </div>
+        <ProgressBar
+          value={confidencePercent}
+          className="h-1 w-full bg-phantom-surface ring-1 ring-phantom-line sm:w-auto sm:flex-1"
+        />
         <span className="shrink-0 whitespace-nowrap text-[11px] text-phantom-subtle">
-          Megbízhatóság: {confidencePct}%
+          Megbízhatóság: {confidencePercent}%
         </span>
       </div>
 
-      {/* Reasoning (collapsible) */}
       {attribution.reasoning && (
-        <details className="phantom-accordion text-xs">
-          <summary className="group inline-flex cursor-pointer select-none items-center gap-1 text-phantom-subtle transition-colors duration-phantom-base hover:text-phantom-ink">
-            <ChevronDown className="phantom-accordion-chevron h-3 w-3" />
-            <span>Ügynök indoklás</span>
-          </summary>
-          <p className="mt-1 break-words italic leading-relaxed text-phantom-muted">{attribution.reasoning}</p>
-        </details>
+        <FoldedDetails title="Ügynök indoklás">
+          <p className="mt-1 break-words italic leading-relaxed text-phantom-muted">
+            {attribution.reasoning}
+          </p>
+        </FoldedDetails>
       )}
 
-      {/* Legal references */}
-      {hasLegalRefs && (
-        <details className="phantom-accordion text-xs">
-          <summary className="group inline-flex cursor-pointer select-none items-center gap-1 text-phantom-subtle transition-colors duration-phantom-base hover:text-phantom-ink">
-            <ChevronDown className="phantom-accordion-chevron h-3 w-3" />
-            <span>Jogszabályi hivatkozások</span>
-          </summary>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {legalReferences.map((ref) => (
+      {legalReferences.length > 0 && (
+        <FoldedDetails title="Jogszabályi hivatkozások">
+          <div className="mt-1 flex flex-wrap gap-1 p-0.5">
+            {legalReferences.map((reference) => (
               <LegalReferenceBadge
-                key={ref}
-                reference={ref}
-                sessionId={sessionId}
+                key={reference}
+                reference={reference}
                 onCitationClick={onCitationClick}
               />
             ))}
           </div>
-        </details>
+        </FoldedDetails>
       )}
     </div>
   )
 }
 
-function findingAttribution(
-  variant: FindingVariant,
-): BackendFindingAttribution | null | undefined {
-  return variant.finding.attribution
+function formatLocation({ filename, line_numbers: lines }: BackendErrorLocation): string {
+  return lines && lines.length > 0 ? `${filename} (${lines.join(', ')})` : filename
 }
 
-function findingSeverity(variant: FindingVariant) {
-  return variant.finding.severity
+function FindingText({ entry }: Readonly<{ entry: AnyFinding }>): JSX.Element {
+  if (entry.kind === 'consistency') {
+    const { description, evidence, locations } = entry.finding
+    return (
+      <>
+        <p className="mt-2 break-words text-sm leading-6 text-phantom-ink">{description}</p>
+        {evidence && (
+          <p className="mt-1 break-words text-xs italic text-phantom-muted">{evidence}</p>
+        )}
+        {locations.length > 0 && (
+          <p className="mt-1 break-words text-xs text-phantom-subtle">
+            {locations.map(formatLocation).join(' • ')}
+          </p>
+        )}
+      </>
+    )
+  }
+
+  if (entry.kind === 'benchmark') {
+    const { metric, observed_value: value, benchmark_range: range, rationale } = entry.finding
+    return (
+      <>
+        <p className="mt-2 break-words text-sm font-medium text-phantom-ink">{metric}</p>
+        <p className="mt-1 break-words text-xs text-phantom-muted">
+          Érték: {value} | Tartomány: {range[0]} – {range[1]}
+        </p>
+        <p className="mt-1 break-words text-xs text-phantom-ink">{rationale}</p>
+      </>
+    )
+  }
+
+  const { description, expected_in: expectedIn, required_by: requiredBy } = entry.finding
+  return (
+    <>
+      <p className="mt-2 break-words text-sm leading-6 text-phantom-ink">{description}</p>
+      <p className="break-words text-xs text-phantom-muted">
+        Várható: {expectedIn} · Kötelező: {requiredBy}
+      </p>
+    </>
+  )
 }
 
-function findingGroupLabel(kind: FindingVariant['kind']): string {
-  if (kind === 'consistency') return 'Konzisztencia hibák'
-  if (kind === 'benchmark') return 'Benchmark kockázatok'
-  return 'Hiányzó elemek'
-}
-
-function findingLocationsCount(variant: FindingVariant): number {
-  if (variant.kind === 'missing') return 0
-  return variant.finding.locations.length
+interface FindingCardProps {
+  readonly entry: AnyFinding
+  readonly showAgentBadge?: boolean
+  readonly onCitationClick: CitationHandler
 }
 
 export default function FindingCard({
-  variant,
+  entry,
   showAgentBadge = false,
-  sessionId = '',
   onCitationClick,
 }: FindingCardProps): JSX.Element {
-  const severity = findingSeverity(variant)
-  const attribution = findingAttribution(variant)
-  const borderClass = getSeverityBorderClass(severity)
-  const isCrossDoc = attribution?.agent_id === 'cross_doc_consistency_agent'
-  const isMultiDoc = isCrossDoc && findingLocationsCount(variant) >= 2
-  const evidenceChunks = attribution?.evidence_chunks ?? []
-  const primaryChunk = pickPrimaryChunk(evidenceChunks)
-  const fallbackQuote = (() => {
-    if (variant.kind === 'consistency') {
-      return variant.finding.evidence ?? variant.finding.description
-    }
-    if (variant.kind === 'benchmark') {
-      return variant.finding.rationale
-    }
-    return variant.finding.description
-  })()
+  const { severity, attribution } = entry.finding
+  const agentId = findingAgentId(entry)
+  const isCrossDoc = agentId === 'cross_doc_consistency_agent'
+  const isMultiDoc = isCrossDoc && entry.kind !== 'missing' && entry.finding.locations.length >= 2
+  // Users look for the place in their own file first, not in the legal text.
+  const chunks = attribution?.evidence_chunks ?? []
+  const primaryChunk = chunks.find(isDocumentEvidence) ?? chunks[0]
 
   return (
     <article
       className={[
-        'group min-w-0 overflow-hidden rounded-phantom-card border border-phantom-line bg-phantom-surface-muted p-3',
-        'border-l-4 transition-phantom duration-phantom-base animate-phantom-fade-in-up',
-        'hover:bg-phantom-surface hover:border-phantom-line-strong',
-        borderClass,
+        'group min-w-0 overflow-hidden rounded-phantom-card border border-l-4 border-phantom-line bg-phantom-surface-muted p-3 transition-phantom duration-phantom-base animate-phantom-fade-in-up hover:border-phantom-line-strong hover:bg-phantom-surface',
+        phantomDesign.severity[severity].edge,
       ].join(' ')}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span
           className={[
-            'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[11px] font-semibold uppercase',
-            getSeverityTone(severity),
+            'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full border px-2 text-[11px] font-semibold uppercase',
+            phantomDesign.severity[severity].surface,
             severity === 'critical' ? 'animate-phantom-pulse-soft' : '',
           ].join(' ')}
         >
           {severityLabel(severity)}
         </span>
-
-        <StatusPill tone="neutral">{findingGroupLabel(variant.kind)}</StatusPill>
-
-        {showAgentBadge && attribution?.agent_id && (
-          <StatusPill tone="neutral">{AGENT_LABELS[attribution.agent_id]}</StatusPill>
-        )}
-
-        {isMultiDoc && (
-          <StatusPill tone="accent">Több dokumentum közt</StatusPill>
-        )}
+        <StatusPill>{FINDING_GROUP_LABELS[entry.kind]}</StatusPill>
+        {showAgentBadge && agentId && <StatusPill>{AGENT_LABELS[agentId]}</StatusPill>}
+        {isMultiDoc && <StatusPill tone="accent">Több dokumentum közt</StatusPill>}
       </div>
 
-      {variant.kind === 'consistency' && (
-        <>
-          <p className="mt-2 break-words text-sm leading-6 text-phantom-ink">{variant.finding.description}</p>
-          {variant.finding.evidence && (
-            <p className="mt-1 break-words text-xs italic text-phantom-muted">{variant.finding.evidence}</p>
-          )}
-          {variant.finding.locations.length > 0 && (
-            <p className="mt-1 break-words text-xs text-phantom-subtle">
-              {variant.finding.locations
-                .map((loc) =>
-                  loc.line_numbers && loc.line_numbers.length > 0
-                    ? `${loc.filename} (${loc.line_numbers.join(', ')})`
-                    : loc.filename,
-                )
-                .join(' • ')}
-            </p>
-          )}
-        </>
-      )}
+      <FindingText entry={entry} />
 
-      {variant.kind === 'benchmark' && (
-        <>
-          <p className="mt-2 break-words text-sm font-medium text-phantom-ink">{variant.finding.metric}</p>
-          <p className="mt-1 break-words text-xs text-phantom-muted">
-            Érték: {variant.finding.observed_value} | Tartomány:{' '}
-            {variant.finding.benchmark_range[0]} – {variant.finding.benchmark_range[1]}
-          </p>
-          <p className="mt-1 break-words text-xs text-phantom-ink">{variant.finding.rationale}</p>
-        </>
-      )}
-
-      {variant.kind === 'missing' && (
-        <>
-          <p className="mt-2 break-words text-sm leading-6 text-phantom-ink">{variant.finding.description}</p>
-          <p className="break-words text-xs text-phantom-muted">
-            Várható: {variant.finding.expected_in} · Kötelező: {variant.finding.required_by}
-          </p>
-        </>
-      )}
-
-      {primaryChunk && onCitationClick && (
-        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+      {primaryChunk && (
+        <div className="mt-3">
           <button
             type="button"
-            onClick={() => onCitationClick(evidenceChunkToCitationTarget(primaryChunk, sessionId, fallbackQuote))}
-            className="group/btn inline-flex items-center gap-1.5 rounded-phantom-control border border-transparent bg-phantom-accent px-3 py-1.5 text-xs font-semibold text-white transition-phantom duration-phantom-base hover:bg-phantom-accent-hover active:bg-phantom-accent-pressed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus focus-visible:ring-offset-2 focus-visible:ring-offset-phantom-surface"
+            onClick={() =>
+              onCitationClick(
+                evidenceChunkToCitationTarget(primaryChunk, findingFallbackQuote(entry)),
+              )
+            }
+            className={[
+              phantomDesign.components.buttonPrimary,
+              'inline-flex items-center gap-1.5 rounded-phantom-control px-3 py-1.5 text-xs font-semibold transition-phantom duration-phantom-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus focus-visible:ring-offset-2 focus-visible:ring-offset-phantom-surface',
+            ].join(' ')}
             title={`${primaryChunk.filename} · ${formatEvidencePage(primaryChunk.page)}`}
           >
             <MapPin className="h-3.5 w-3.5" />
@@ -307,10 +251,9 @@ export default function FindingCard({
       )}
 
       {attribution && (
-        <AttributionRow
+        <Attribution
           attribution={attribution}
           isCrossDoc={isCrossDoc}
-          sessionId={sessionId}
           onCitationClick={onCitationClick}
         />
       )}

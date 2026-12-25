@@ -1,3 +1,5 @@
+import type { ErrorDetail } from '../types/api'
+
 export type BackendAuditStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
 export type BackendRiskSeverity = 'low' | 'medium' | 'high' | 'critical'
@@ -32,21 +34,22 @@ export type WorkspacePhase =
   | 'completed'
   | 'failed'
 
-export interface BackendErrorDetail {
-  readonly code: string
-  readonly message: string
-  readonly details?: Record<string, unknown> | null
-}
-
 export interface BackendEvidenceChunk {
   readonly filename: string
   /** Source page label from backend evidence metadata; convert before PDF navigation. */
   readonly page: number
   readonly chunk_index: number
   readonly quote?: string | null
-  readonly source_kind?: 'document' | 'legal' | null
   readonly char_start?: number | null
   readonly char_end?: number | null
+  readonly source_kind?: 'document' | 'legal' | null
+  /** Catalog metadata, only set on legal chunks. */
+  readonly source_id?: string | null
+  readonly source_title?: string | null
+  readonly source_url?: string | null
+  readonly source_version?: string | null
+  readonly section_id?: string | null
+  readonly citation_label?: string | null
 }
 
 export interface BackendFindingAttribution {
@@ -77,7 +80,7 @@ export interface BackendAuditStatusResponse {
   readonly stage: string
   readonly started_at: string
   readonly updated_at: string
-  readonly error: BackendErrorDetail | null
+  readonly error: ErrorDetail | null
   readonly agent_progress?: Partial<Record<AgentId, AgentProgressStatus>> | null
 }
 
@@ -131,7 +134,7 @@ export interface BackendAgentRunResult {
   readonly benchmark_risks: BackendBenchmarkRisk[]
   readonly missing_elements: BackendMissingElement[]
   readonly status: BackendAgentRunStatus
-  readonly error: BackendErrorDetail | null
+  readonly error: ErrorDetail | null
 }
 
 export interface BackendAuditReport {
@@ -228,10 +231,10 @@ export interface BackendEnterpriseReportPayload {
 }
 
 // ---------------------------------------------------------------------------
-// Constants
+// Display helpers
 // ---------------------------------------------------------------------------
 
-export const AGENT_LABELS: Record<AgentId, string> = {
+export const AGENT_LABELS: Readonly<Record<AgentId, string>> = {
   master_file_agent: 'Fő fájl ügynök',
   local_file_agent: 'Helyi fájl ügynök',
   benchmark_agent: 'Benchmark ügynök',
@@ -240,96 +243,54 @@ export const AGENT_LABELS: Record<AgentId, string> = {
   cross_doc_consistency_agent: 'Kereszt-dokumentum ügynök',
 }
 
-export const ALL_AGENT_IDS: AgentId[] = [
-  'master_file_agent',
-  'local_file_agent',
-  'benchmark_agent',
-  'contract_agent',
-  'invoice_agent',
-  'cross_doc_consistency_agent',
-]
+export const ALL_AGENT_IDS = Object.keys(AGENT_LABELS) as readonly AgentId[]
 
-// ---------------------------------------------------------------------------
-// Severity helpers
-// ---------------------------------------------------------------------------
-
-export function getSeverityTone(severity: BackendRiskSeverity): string {
-  switch (severity) {
-    case 'critical':
-      return 'bg-phantom-severity-critical-soft text-phantom-severity-critical-text border border-phantom-severity-critical-border'
-    case 'high':
-      return 'bg-phantom-severity-high-soft text-phantom-severity-high-text border border-phantom-severity-high-border'
-    case 'medium':
-      return 'bg-phantom-severity-medium-soft text-phantom-severity-medium-text border border-phantom-severity-medium-border'
-    case 'low':
-      return 'bg-phantom-severity-low-soft text-phantom-severity-low-text border border-phantom-severity-low-border'
-    default:
-      return 'bg-neutral-100 text-neutral-700 border border-neutral-200'
-  }
+export function isKnownAgentId(value: string | null | undefined): value is AgentId {
+  return ALL_AGENT_IDS.some((agentId) => agentId === value)
 }
 
-export function getSeverityBorderClass(severity: BackendRiskSeverity): string {
-  switch (severity) {
-    case 'critical':
-      return 'border-l-phantom-severity-critical-border'
-    case 'high':
-      return 'border-l-phantom-severity-high-border'
-    case 'medium':
-      return 'border-l-phantom-severity-medium-border'
-    case 'low':
-      return 'border-l-phantom-severity-low-border'
-    default:
-      return 'border-l-phantom-line'
-  }
+const SEVERITY_LABELS: Readonly<Record<BackendRiskSeverity, string>> = {
+  critical: 'Kritikus',
+  high: 'Magas',
+  medium: 'Közepes',
+  low: 'Alacsony',
 }
+
+/** Most severe first. */
+export const SEVERITIES = Object.keys(SEVERITY_LABELS) as readonly BackendRiskSeverity[]
 
 export function severityLabel(severity: BackendRiskSeverity): string {
-  switch (severity) {
-    case 'critical':
-      return 'Kritikus'
-    case 'high':
-      return 'Magas'
-    case 'medium':
-      return 'Közepes'
-    case 'low':
-      return 'Alacsony'
-    default:
-      return severity
-  }
-}
-
-const SEVERITY_ORDER: Record<BackendRiskSeverity, number> = {
-  critical: 0,
-  high: 1,
-  medium: 2,
-  low: 3,
+  return SEVERITY_LABELS[severity]
 }
 
 export function compareSeverityDesc(a: BackendRiskSeverity, b: BackendRiskSeverity): number {
-  return SEVERITY_ORDER[a] - SEVERITY_ORDER[b]
+  return SEVERITIES.indexOf(a) - SEVERITIES.indexOf(b)
 }
 
-// ---------------------------------------------------------------------------
-// Formatting helpers
-// ---------------------------------------------------------------------------
+const RUN_STATUS_LABELS: Readonly<Record<string, string>> = {
+  ok: 'kész',
+  timeout: 'időtúllépés',
+  error: 'hiba',
+}
 
+const STAGE_LABELS: Readonly<Record<string, string>> = {
+  queued: 'Várakozás az indításra',
+  dispatching_agents: 'Ügynökök indítása',
+  done: 'Riport összeállítása',
+}
+
+/** Turns stage ids such as "agent:contract_agent:ok" into a progress text. */
 export function formatStageLabel(stage: string): string {
-  return stage
-    .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
-}
-
-export function formatAgentKey(agentId: string): string {
-  return agentId
-    .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
+  const [kind, agentId, status] = stage.split(':')
+  if (kind === 'agent' && isKnownAgentId(agentId)) {
+    return `${AGENT_LABELS[agentId]}: ${RUN_STATUS_LABELS[status] ?? 'folyamatban'}`
+  }
+  return STAGE_LABELS[stage] ?? 'Analízis folyamatban'
 }
 
 export function formatDurationMs(startedAt: string, finishedAt: string): string {
   const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime()
-  if (ms < 0) return '—'
+  if (!Number.isFinite(ms) || ms < 0) return '—'
   if (ms < 1000) return `${ms} ms`
   return `${(ms / 1000).toFixed(1).replace('.', ',')} s`
 }

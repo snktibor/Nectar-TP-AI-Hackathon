@@ -1,113 +1,71 @@
-import type { RiskSeverity } from '../types/api'
+import type { BackendRiskSeverity } from '../lib/backendAudit'
 
-export const phantomDesign = {
-  colors: {
-    canvas: '#F8FAFC',
-    surface: '#FFFFFF',
-    surfaceMuted: '#F8FAFC',
-    surfaceRaised: '#FFFFFF',
-    ink: '#0F172A',
-    inkMuted: '#475569',
-    inkSubtle: '#64748B',
-    line: '#E5E7EB',
-    lineStrong: '#CBD5E1',
-    accent: '#FF7B47',
-    accentHover: '#EF6E3A',
-    accentSoft: '#FFE9DF',
-    mint: '#FFF4ED',
-    sky: '#F8FAFC',
-    lavender: '#F0EFE8',
-    amber: '#FFEFE4',
+interface SeverityClasses {
+  /** Soft background with matching text and border color. The border width is set by the user. */
+  readonly surface: string
+  /** Color of the left edge of a card. */
+  readonly edge: string
+}
+
+const severity: Readonly<Record<BackendRiskSeverity, SeverityClasses>> = {
+  critical: {
+    surface:
+      'border-phantom-severity-critical-border bg-phantom-severity-critical-soft text-phantom-severity-critical-text',
+    edge: 'border-l-phantom-severity-critical-border',
   },
-  severity: {
-    CRITICAL: {
-      label: 'Kritikus',
-      tone: '#D32F2F',
-      badge: 'bg-phantom-severity-critical-soft text-phantom-severity-critical-text ring-phantom-severity-critical-border',
-      text: 'text-phantom-severity-critical-text',
-      border: 'border-l-phantom-severity-critical',
-      icon: 'text-phantom-severity-critical-text',
-    },
-    HIGH: {
-      label: 'Magas',
-      tone: '#F57C00',
-      badge: 'bg-phantom-severity-high-soft text-phantom-severity-high-text ring-phantom-severity-high-border',
-      text: 'text-phantom-severity-high-text',
-      border: 'border-l-phantom-severity-high',
-      icon: 'text-phantom-severity-high-text',
-    },
-    MEDIUM: {
-      label: 'Közepes',
-      tone: '#FBC02D',
-      badge: 'bg-phantom-severity-medium-soft text-phantom-severity-medium-text ring-phantom-severity-medium-border',
-      text: 'text-phantom-severity-medium-text',
-      border: 'border-l-phantom-severity-medium',
-      icon: 'text-phantom-severity-medium-text',
-    },
-    LOW: {
-      label: 'Alacsony',
-      tone: '#388E3C',
-      badge: 'bg-phantom-severity-low-soft text-phantom-severity-low-text ring-phantom-severity-low-border',
-      text: 'text-phantom-severity-low-text',
-      border: 'border-l-phantom-severity-low',
-      icon: 'text-phantom-severity-low-text',
-    },
-  } satisfies Record<
-    RiskSeverity,
-    {
-      label: string
-      tone: string
-      badge: string
-      text: string
-      border: string
-      icon: string
-    }
-  >,
+  high: {
+    surface:
+      'border-phantom-severity-high-border bg-phantom-severity-high-soft text-phantom-severity-high-text',
+    edge: 'border-l-phantom-severity-high-border',
+  },
+  medium: {
+    surface:
+      'border-phantom-severity-medium-border bg-phantom-severity-medium-soft text-phantom-severity-medium-text',
+    edge: 'border-l-phantom-severity-medium-border',
+  },
+  low: {
+    surface:
+      'border-phantom-severity-low-border bg-phantom-severity-low-soft text-phantom-severity-low-text',
+    edge: 'border-l-phantom-severity-low-border',
+  },
+}
+
+/** Shared class groups. Colors, radii and motion are tokens in the Tailwind config and index.css. */
+export const phantomDesign = {
+  severity,
   layout: {
     page: 'min-h-screen overflow-x-hidden bg-phantom-canvas text-phantom-ink antialiased',
-    container: 'w-full px-2 py-2 max-[359px]:px-1.5 max-[359px]:py-1.5 sm:px-3 sm:py-3 lg:px-4 lg:py-4',
-    dashboardGrid: 'grid min-w-0 gap-4 lg:grid-cols-3 lg:gap-5 xl:gap-6',
+    container:
+      'w-full px-2 py-2 max-[359px]:px-1.5 max-[359px]:py-1.5 sm:px-3 sm:py-3 lg:px-4 lg:py-4',
   },
   components: {
-    panel: 'h-full min-w-0 rounded-phantom-card border border-phantom-line bg-phantom-surface p-4 animate-phantom-fade-in transition-phantom duration-phantom-base hover:border-phantom-line-strong max-[359px]:p-3 sm:p-5 lg:p-6',
-    scrollPanel: 'phantom-scrollbar-invisible h-full min-w-0 overflow-y-auto overflow-x-hidden rounded-phantom-card border border-phantom-line bg-phantom-surface p-4 animate-phantom-fade-in transition-phantom duration-phantom-base hover:border-phantom-line-strong max-[359px]:p-3 sm:p-5 lg:p-6',
+    panel:
+      'h-full min-w-0 rounded-phantom-card border border-phantom-line bg-phantom-surface p-4 animate-phantom-fade-in transition-phantom duration-phantom-base hover:border-phantom-line-strong max-[359px]:p-3 sm:p-5 lg:p-6',
+    scrollPanel:
+      'phantom-scrollbar-invisible h-full min-w-0 overflow-y-auto overflow-x-hidden rounded-phantom-card border border-phantom-line bg-phantom-surface p-4 animate-phantom-fade-in transition-phantom duration-phantom-base hover:border-phantom-line-strong max-[359px]:p-3 sm:p-5 lg:p-6',
     panelHeaderBar:
-      'mb-4 flex min-h-14 flex-wrap items-center justify-between gap-3 rounded-phantom-control border border-phantom-line bg-phantom-surface-muted px-4 py-3 animate-phantom-fade-in-down transition-phantom duration-phantom-base hover:border-phantom-accent/20 hover:bg-phantom-accent-soft/16 max-[359px]:min-h-12 max-[359px]:px-3 max-[359px]:py-2.5',
-    contentCard: 'w-full rounded-phantom-card border border-phantom-line bg-phantom-surface p-5 animate-phantom-scale-in transition-phantom duration-phantom-base hover:border-phantom-accent/25 max-[359px]:p-3.5 sm:p-6',
-    contentCardMuted: 'w-full rounded-phantom-card border border-phantom-line bg-phantom-surface-muted p-5 animate-phantom-scale-in transition-phantom duration-phantom-base hover:border-phantom-accent/25 max-[359px]:p-3.5 sm:p-6',
-    compactCard: 'rounded-phantom-control border border-phantom-line bg-phantom-surface px-3 py-2.5 transition-phantom duration-phantom-base hover:border-phantom-accent/25 hover:bg-phantom-accent-soft/20 max-[359px]:px-2.5 max-[359px]:py-2',
-    rowCard:
-      'group flex items-center gap-3 rounded-phantom-control border border-phantom-line bg-phantom-surface p-3 transition-phantom duration-phantom-base hover:border-phantom-accent/35 hover:bg-phantom-accent-soft/22',
+      'mb-4 flex min-h-14 flex-wrap items-center justify-between gap-3 rounded-phantom-control border border-phantom-line bg-phantom-surface-muted px-4 py-3 animate-phantom-fade-in-down transition-phantom duration-phantom-base hover:border-phantom-accent/20 hover:bg-phantom-accent-soft/15 max-[359px]:min-h-12 max-[359px]:px-3 max-[359px]:py-2.5',
+    contentCardMuted:
+      'w-full rounded-phantom-card border border-phantom-line bg-phantom-surface-muted p-5 animate-phantom-scale-in transition-phantom duration-phantom-base hover:border-phantom-accent/25 max-[359px]:p-3.5 sm:p-6',
+    compactCard:
+      'rounded-phantom-control border border-phantom-line bg-phantom-surface px-3 py-2.5 transition-phantom duration-phantom-base hover:border-phantom-accent/25 hover:bg-phantom-accent-soft/20 max-[359px]:px-2.5 max-[359px]:py-2',
+    subtleCard:
+      'rounded-phantom-card border border-phantom-line bg-phantom-surface-muted p-3 max-[359px]:p-2.5 sm:p-4',
+    dangerCard:
+      'rounded-phantom-card border border-phantom-danger-border bg-phantom-danger-soft p-4 text-phantom-danger-text animate-phantom-fade-in-down',
     iconBadge:
       'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-phantom-control border border-phantom-accent/20 bg-phantom-accent-soft text-phantom-accent',
-    panelHeader: 'mb-4 space-y-1 sm:mb-5',
-    panelTitle: 'text-base font-semibold leading-6 text-phantom-ink max-[359px]:text-[15px]',
-    panelDescription: 'text-sm leading-5 text-phantom-muted max-[359px]:text-xs',
-    subtleCard: 'rounded-phantom-card border border-phantom-line bg-phantom-surface-muted p-3 max-[359px]:p-2.5 sm:p-4',
-    statusPill: 'inline-flex h-7 shrink-0 items-center rounded-full px-2.5 text-xs font-semibold leading-none whitespace-nowrap ring-1 ring-inset max-[359px]:h-6 max-[359px]:px-2 max-[359px]:text-[11px]',
-    metaPill: 'rounded-full bg-phantom-surface-muted px-2 py-0.5 text-xs font-medium text-phantom-muted ring-1 ring-phantom-line',
-    tag: 'rounded-phantom-control bg-phantom-surface-muted px-1.5 py-0.5 font-mono text-xs text-phantom-muted ring-1 ring-phantom-line',
+    tag: 'max-w-full break-words rounded-phantom-control bg-phantom-surface-muted px-1.5 py-0.5 font-mono text-xs text-phantom-muted ring-1 ring-phantom-line',
     analysisSubTabBase:
-      'relative h-7 shrink-0 whitespace-nowrap rounded-phantom-control border px-3 text-xs font-medium transition-phantom duration-phantom-base hover:border-blue-300 hover:bg-blue-50/75 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-0 max-[359px]:h-6 max-[359px]:px-2 max-[359px]:text-[11px]',
+      'relative h-7 shrink-0 whitespace-nowrap rounded-phantom-control border px-3 text-xs font-medium transition-phantom duration-phantom-base hover:border-blue-300 hover:bg-blue-50/75 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-0 max-[359px]:h-6 max-[359px]:px-2 max-[359px]:text-[11px]',
     analysisSubTabActive:
       'border-blue-300 bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200',
-    analysisSubTabIdle:
-      'border-blue-100 bg-blue-50/45 text-blue-700/85',
+    analysisSubTabIdle: 'border-blue-100 bg-blue-50/45 text-blue-700/85',
     buttonBase:
       'min-h-11 w-full rounded-phantom-control px-4 py-3 text-sm font-semibold transition-phantom duration-phantom-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus focus-visible:ring-offset-2 focus-visible:ring-offset-phantom-surface disabled:cursor-not-allowed',
     buttonPrimary:
-      'border border-transparent bg-phantom-accent text-phantom-canvas hover:bg-phantom-accent-hover active:bg-phantom-accent-pressed disabled:border-phantom-line disabled:bg-phantom-disabled disabled:text-phantom-subtle',
-    uploadSlotBase:
-      'flex min-h-16 w-full min-w-0 items-center gap-3 rounded-phantom-card border border-dashed px-3 py-3 text-left transition-phantom duration-phantom-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus focus-visible:ring-offset-2 focus-visible:ring-offset-phantom-surface sm:px-4',
-    uploadSlotIdle:
-      'border-phantom-line bg-phantom-surface-muted hover:border-phantom-accent hover:bg-phantom-accent-soft',
-    uploadSlotUploaded:
-      'border-phantom-success-border bg-phantom-success-soft text-phantom-success-text',
-    uploadSlotDisabled: 'cursor-not-allowed opacity-70',
-  },
-  motion: {
-    transition: 'transition-phantom duration-phantom-base ease-phantom-standard',
+      'border border-transparent bg-phantom-accent text-phantom-ink hover:bg-phantom-accent-hover active:bg-phantom-accent-pressed disabled:border-phantom-line disabled:bg-phantom-disabled disabled:text-phantom-muted',
+    buttonQuiet:
+      'inline-flex shrink-0 items-center justify-center rounded-phantom-control border border-phantom-line bg-phantom-surface-muted text-xs font-semibold text-phantom-muted transition-phantom duration-phantom-base hover:border-phantom-accent hover:bg-phantom-accent-soft/50 hover:text-phantom-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-phantom-focus',
   },
 } as const
-
-export type PhantomSeverityConfig = (typeof phantomDesign.severity)[RiskSeverity]

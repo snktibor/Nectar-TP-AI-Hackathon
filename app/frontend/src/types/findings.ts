@@ -4,7 +4,8 @@ import type {
   BackendMissingElement,
 } from '../lib/backendAudit'
 
+/** A finding of any list of the audit report, tagged with the list it came from. */
 export type AnyFinding =
-  | { kind: 'consistency'; finding: BackendConsistencyError }
-  | { kind: 'benchmark'; finding: BackendBenchmarkRisk }
-  | { kind: 'missing'; finding: BackendMissingElement }
+  | { readonly kind: 'consistency'; readonly finding: BackendConsistencyError }
+  | { readonly kind: 'benchmark'; readonly finding: BackendBenchmarkRisk }
+  | { readonly kind: 'missing'; readonly finding: BackendMissingElement }

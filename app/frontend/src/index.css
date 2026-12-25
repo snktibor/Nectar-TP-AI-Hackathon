@@ -4,21 +4,22 @@
 
 @layer base {
 	:root {
+		/* Colors that are also used with an opacity need their channels as a separate value. */
 		--phantom-color-canvas: #f8fafc;
-		--phantom-color-surface: #ffffff;
+		--phantom-color-surface-ch: 255 255 255;
 		--phantom-color-surface-muted: #f8fafc;
-		--phantom-color-surface-raised: #ffffff;
-		--phantom-color-ink: #0f172a;
+		--phantom-color-ink-ch: 15 23 42;
+		--phantom-color-ink: rgb(var(--phantom-color-ink-ch));
 		--phantom-color-muted: #475569;
 		--phantom-color-subtle: #64748b;
 		--phantom-color-line: #e5e7eb;
 		--phantom-color-line-strong: #cbd5e1;
 		--phantom-color-accent-ch: 255 123 71;
-		--phantom-color-accent: rgb(var(--phantom-color-accent-ch));
 		--phantom-color-accent-hover: #f06535;
-		--phantom-color-accent-pressed: #d95425;
-		--phantom-color-accent-soft: #fff0eb;
-		--phantom-color-focus: #ff7b47;
+		--phantom-color-accent-pressed: #de5827;
+		--phantom-color-accent-soft-ch: 255 240 235;
+		--phantom-color-accent-text: #b8400f;
+		--phantom-color-focus: #de5827;
 		--phantom-color-disabled: #e2e8f0;
 		--phantom-color-success-soft: #edf7f0;
 		--phantom-color-success-text: #2f6f2d;
@@ -50,7 +51,7 @@
 	}
 
 	::selection {
-		background: rgb(255 123 71 / 0.25);
+		background: rgb(var(--phantom-color-accent-ch) / 0.25);
 	}
 
 	button,
@@ -58,63 +59,6 @@
 	textarea,
 	select {
 		font: inherit;
-	}
-
-	@keyframes phantom-fade-in {
-		from { opacity: 0; }
-		to { opacity: 1; }
-	}
-
-	@keyframes phantom-fade-in-up {
-		from { opacity: 0; transform: translateY(6px); }
-		to { opacity: 1; transform: translateY(0); }
-	}
-
-	@keyframes phantom-fade-in-down {
-		from { opacity: 0; transform: translateY(-6px); }
-		to { opacity: 1; transform: translateY(0); }
-	}
-
-	@keyframes phantom-scale-in {
-		from { opacity: 0; transform: scale(0.96); }
-		to { opacity: 1; transform: scale(1); }
-	}
-
-	@keyframes phantom-slide-in-right {
-		from { opacity: 0; transform: translateX(-8px); }
-		to { opacity: 1; transform: translateX(0); }
-	}
-
-	@keyframes phantom-pulse-soft {
-		0%, 100% { opacity: 1; }
-		50% { opacity: 0.7; }
-	}
-
-	@keyframes phantom-pulse-ring {
-		0% { transform: scale(1); opacity: 1; }
-		70% { transform: scale(1.08); opacity: 0.65; }
-		100% { transform: scale(1); opacity: 1; }
-	}
-
-	@keyframes phantom-pulse-dot {
-		0%, 100% { transform: scale(1); opacity: 1; }
-		50% { transform: scale(1.4); opacity: 0.65; }
-	}
-
-	@keyframes phantom-shimmer {
-		0% { background-position: -200% 0; }
-		100% { background-position: 200% 0; }
-	}
-
-	@keyframes phantom-bounce-in {
-		0% { opacity: 0; transform: scale(0.7); }
-		60% { transform: scale(1.06); }
-		100% { opacity: 1; transform: scale(1); }
-	}
-
-	@keyframes phantom-progress-glow {
-		0%, 100% { opacity: 1; }
-		50% { opacity: 0.82; }
 	}
 
 	.nectar-intro-overlay {
@@ -323,9 +267,9 @@
 		100% { background-position: 1rem 0; }
 	}
 
-	.phantom-shimmer-overlay {
-		position: relative;
-		overflow: hidden;
+	.phantom-citation-highlight {
+		border-radius: 2px;
+		background-color: rgb(251 146 60 / 0.42);
 	}
 
 	.phantom-scrollbar-invisible {
@@ -341,17 +285,6 @@
 	@supports (interpolate-size: allow-keywords) {
 		:root {
 			interpolate-size: allow-keywords;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		*,
-		*::before,
-		*::after {
-			scroll-behavior: auto !important;
-			animation-duration: 0.01ms !important;
-			animation-iteration-count: 1 !important;
-			transition-duration: 0.01ms !important;
 		}
 	}
 
@@ -402,34 +335,22 @@
 		}
 	}
 
-	.phantom-shimmer-overlay::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: linear-gradient(
-			90deg,
-			transparent 0%,
-			rgb(255 255 255 / 0.5) 50%,
-			transparent 100%
-		);
-		background-size: 200% 100%;
-		animation: phantom-shimmer 1.6s linear infinite;
-		pointer-events: none;
-	}
-
 	@media (prefers-reduced-motion: reduce) {
+		/* No animation instead of a very short one, which can end without its last frame being drawn. */
 		*,
 		*::before,
 		*::after {
-			animation-duration: 0.01ms !important;
-			animation-iteration-count: 1 !important;
+			animation: none !important;
 			scroll-behavior: auto !important;
-			transition-duration: 0.01ms !important;
+			transition: none !important;
+		}
+
+		details.phantom-accordion::details-content {
+			transition: none !important;
 		}
 
 		.force-spin {
-			animation-duration: 0.9s !important;
-			animation-iteration-count: infinite !important;
+			animation: spin 0.9s linear infinite !important;
 		}
 	}
 }
