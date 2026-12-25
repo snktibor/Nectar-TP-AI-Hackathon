@@ -32,7 +32,7 @@ The frontend provides the document upload workflow and risk dashboard for review
 - Every ingest sends the full set of files under a new session id. The previous session is deleted after the new ingest succeeded or on `Újrakezdés`.
 - Backend error messages are English. Show the Hungarian text that `src/lib/api.ts` chooses by error code, and never retry uploads automatically.
 - Import the PDF viewer and the report renderer only through `loadPdfViewer.ts` and `loadReportRenderer.ts`, so they stay out of the first page load.
-- `csp.ts` writes a Content Security Policy into the production build. No inline scripts, no other origins, no `dangerouslySetInnerHTML`.
+- `csp.ts` writes a Content Security Policy into the production build. No inline scripts, no other origins, no `dangerouslySetInnerHTML`. Set `VITE_API_BASE_URL` for production builds, otherwise port 8000 of every host is allowed.
 
 ## Core Screens
 
@@ -42,7 +42,7 @@ The frontend provides the document upload workflow and risk dashboard for review
 - Validate file type, duplicate filenames, and 50 MB per-file limit in the UI before sending.
 - Treat generated TP report files (for example `*TP_Report*`, `*Megfelelosegi_Jelentes*`) as invalid ingest sources and force replacement.
 - Treat required-type classifications below 80% confidence as blocked ingest outcomes and force replacement before audit readiness.
-- Support targeted and bulk replacement when the processed set has missing required categories, failed files, or duplicated required categories.
+- Support targeted and bulk replacement when the processed set has missing required categories, failed files, or duplicated required categories. Only documents without an issue of their own count as duplicates.
 - Call `POST /api/v1/documents/ingest` and render backend classification, confidence, page count, chunk count, and file size.
 - Require coverage of `master_file`, `local_file`, `contract`, `benchmark_study`, and `invoice` in the processed result set.
 - If coverage is incomplete, show failed files with reasons and list missing required categories.
@@ -55,7 +55,7 @@ The frontend provides the document upload workflow and risk dashboard for review
 - Analyze CTA calls `POST /api/v1/audits/start` with the active session.
 - Poll `GET /api/v1/audits/status/{audit_task_id}` until terminal state.
 - On completed status, fetch `GET /api/v1/audits/results/{audit_task_id}` and render report data.
-- Left analysis panel shows a dynamic 2-column × 3-row executive stats grid after completion (estimated NAV exposure, findings totals, benchmark overshoot, critical count, successful agent runs, document coverage).
+- Left analysis panel shows a dynamic 2-column × 3-row executive stats grid after completion (estimated NAV exposure from `financial_estimate.max_total_huf` of the enterprise report, findings totals, benchmark overshoot, critical count, successful agent runs, document coverage).
 - Keep state transitions explicit via `empty`, `ready`, `starting`, `polling`, `completed`, and `failed` phases.
 
 ### 3. Analysis Progress
